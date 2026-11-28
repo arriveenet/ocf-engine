@@ -3,7 +3,7 @@
 
 #include "ocf/core/compiler.h"
 #include "ocf/core/event/Event.h"
-#include "ocf/core/input/Mouse.h"
+#include "ocf/input/Mouse.h"
 #include "ocf/math/vec2.h"
 
 namespace ocf {

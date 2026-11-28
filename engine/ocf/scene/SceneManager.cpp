@@ -2,8 +2,8 @@
 #include "ocf/scene/SceneManager.h"
 
 #include "ocf/core/Engine.h"
-#include "ocf/core/event/KeyboardEvent.h"
-#include "ocf/core/event/MouseEvent.h"
+#include "ocf/input/KeyboardEvent.h"
+#include "ocf/input/MouseEvent.h"
 #include "ocf/core/event/WindowEvent.h"
 #include "ocf/core/job/JobSystem.h"
 #include "ocf/scene/SceneGraph.h"

@@ -3,7 +3,7 @@
 
 #include "ocf/core/compiler.h"
 #include "ocf/core/event/Event.h"
-#include "ocf/core/input/KeyCode.h"
+#include "ocf/input/KeyCode.h"
 
 namespace ocf {
 
