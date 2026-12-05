@@ -9,6 +9,7 @@ set(TARGET sandbox)
 set(HDRS
     AnimationTest.h
     AudioSystemTest.h
+    InputSystemTest.h
     MainScene.h
     MeshInstanceTest.h
     RenderTargetTest.h
@@ -21,6 +22,7 @@ set(HDRS
 set(SRCS
     AnimationTest.cpp
     AudioSystemTest.cpp
+    InputSystemTest.cpp
     MainScene.cpp
     MeshInstanceTest.cpp
     RenderTargetTest.cpp

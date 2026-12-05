@@ -10,8 +10,8 @@
 #include "ocf/rhi/vulkan/VulkanSwapchain.h"
 #include "ocf/rhi/vulkan/VulkanUtility.h"
 
-#include "ocf/core/event/KeyboardEvent.h"
-#include "ocf/core/event/MouseEvent.h"
+#include "ocf/input/KeyboardEvent.h"
+#include "ocf/input/MouseEvent.h"
 
 #include <imgui.h>
 #include <imgui_impl_glfw.h>

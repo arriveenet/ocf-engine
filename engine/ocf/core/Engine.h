@@ -30,6 +30,7 @@ class View;
 class FontManager;
 class TextureManager;
 class ImGuiLayer;
+class InputSystem;
 
 /**
  * @class Engine
@@ -119,6 +120,12 @@ public:
      * @return Reference to the FontManager instance
      */
     FontManager& getFontManager() const;
+
+    /**
+     * @brief Retrieves the input system instance.
+     * @return Reference to the InputSystem instance
+     */
+    InputSystem& getInputSystem() const;
   
     /**
      * @brief Retrieves the audio system instance.
@@ -193,6 +200,7 @@ private:
     std::unique_ptr<rhi::Device> m_device;              //!< Unique pointer to the rendering device
     std::unique_ptr<TextureManager> m_textureManager;   //!< Unique pointer to the texture manager
     std::unique_ptr<FontManager> m_fontManager;         //!< Unique pointer to the font manager
+    std::unique_ptr<InputSystem> m_inputSystem;         //!< Unique pointer to the input system
     std::unique_ptr<audio::AudioSystem> m_audioSystem;  //!< Unique pointer to the audio system
 #if OCF_ENABLE_IMGUI
     std::unique_ptr<ImGuiLayer> m_imGuiLayer;           //!< Dear ImGui debug UI

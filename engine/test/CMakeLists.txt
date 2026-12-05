@@ -12,6 +12,7 @@ add_executable(test_${TARGET}
     test_file_system.cpp
     test_geometric.cpp
     test_imgui.cpp
+    test_input_system.cpp
     test_jobsystem.cpp
     test_main.cpp
     test_mat2.cpp

@@ -3,8 +3,10 @@
 #include "ocf/platform/GLFWWindow.h"
 
 #include "ocf/core/event/EventDispatcher.h"
-#include "ocf/core/event/Events.h"
-#include "ocf/core/input/KeyCode.h"
+#include "ocf/core/event/WindowEvent.h"
+#include "ocf/input/KeyboardEvent.h"
+#include "ocf/input/MouseEvent.h"
+#include "ocf/input/KeyCode.h"
 #include "ocf/core/Logger.h"
 #include "ocf/platform/platform.h"
 
@@ -207,6 +209,7 @@ static const std::unordered_map<int, KeyCode> g_keyCodeMap = {
 
 GLFWWindow::GLFWWindow(EventDispatcher& eventDispatcher)
     : Window(eventDispatcher)
+    , m_gamepadPoller(eventDispatcher)
 {
 }
 
@@ -261,6 +264,7 @@ bool GLFWWindow::create(const Application::Config& config, std::string_view titl
 void GLFWWindow::pollEvents()
 {
     glfwPollEvents();
+    m_gamepadPoller.poll();
 }
 
 bool GLFWWindow::windowShouldClose() const
