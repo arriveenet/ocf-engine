@@ -209,6 +209,7 @@ static const std::unordered_map<int, KeyCode> g_keyCodeMap = {
 
 GLFWWindow::GLFWWindow(EventDispatcher& eventDispatcher)
     : Window(eventDispatcher)
+    , m_gamepadPoller(eventDispatcher)
 {
 }
 
@@ -263,6 +264,7 @@ bool GLFWWindow::create(const Application::Config& config, std::string_view titl
 void GLFWWindow::pollEvents()
 {
     glfwPollEvents();
+    m_gamepadPoller.poll();
 }
 
 bool GLFWWindow::windowShouldClose() const

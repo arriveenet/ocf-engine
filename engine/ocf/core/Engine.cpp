@@ -6,6 +6,7 @@
 #include "ocf/audio/AudioSystem.h"
 #include "ocf/core/job/JobSystem.h"
 #include "ocf/core/Logger.h"
+#include "ocf/input/InputSystem.h"
 #include "ocf/platform/FileSystem.h"
 #include "ocf/platform/Window.h"
 #include "ocf/renderer/ImGuiLayer.h"
@@ -88,7 +89,7 @@ bool Engine::init()
 
     // Initialize Font Manager
     m_fontManager = std::make_unique<FontManager>(*this);
-  
+
     // Initialize Audio System
     m_audioSystem = std::make_unique<audio::AudioSystem>();
     m_audioSystem->initialize();
@@ -97,6 +98,10 @@ bool Engine::init()
     // Before the scene manager, so that it receives the input events first
     m_imGuiLayer = std::make_unique<ImGuiLayer>(*m_window, *m_device, m_eventDispatcher);
 #endif
+
+    // After ImGui, so input that ImGui captures does not reach the polled state,
+    // and before the scene manager, so a scene handling an event does not hide it
+    m_inputSystem = std::make_unique<InputSystem>(m_eventDispatcher);
 
     // Initialize Scene Manager
     m_sceneManager = std::make_unique<SceneManager>(this);
@@ -132,6 +137,9 @@ void Engine::update()
     m_imGuiLayer->beginFrame();
     m_sceneManager->updateImGui();
 #endif
+
+    // Last, so that pressed and released hold for both onUpdate() and onImGui()
+    m_inputSystem->update();
 }
 
 void Engine::draw()
@@ -191,6 +199,11 @@ TextureManager& Engine::getTextureManager() const
 FontManager& Engine::getFontManager() const
 {
     return *m_fontManager.get();
+}
+
+InputSystem& Engine::getInputSystem() const
+{
+    return *m_inputSystem.get();
 }
 
 audio::AudioSystem& Engine::getAudioSystem() const
