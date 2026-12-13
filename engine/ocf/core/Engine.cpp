@@ -101,7 +101,7 @@ bool Engine::init()
 
     // After ImGui, so input that ImGui captures does not reach the polled state,
     // and before the scene manager, so a scene handling an event does not hide it
-    m_inputSystem = std::make_unique<InputSystem>(m_eventDispatcher);
+    m_inputSystem = std::make_unique<InputSystem>(m_eventDispatcher, m_window.get());
 
     // Initialize Scene Manager
     m_sceneManager = std::make_unique<SceneManager>(this);

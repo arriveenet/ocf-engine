@@ -29,6 +29,8 @@ public:
 
     NativeHandle getNativeHandle() const override;
 
+    void setCursorMode(CursorMode mode) override;
+
     GLFWwindow* getHandle() const noexcept { return m_pMainWindow; }
 
 private:

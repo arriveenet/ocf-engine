@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: MIT
 #pragma once
 
+#include "ocf/input/InputDevice.h"
 #include "ocf/math/vec2.h"
 
 #include <array>
@@ -58,7 +59,12 @@ enum class GamepadAxis {
     Count,
 };
 
-/** @brief The state of one gamepad at the time it was read. */
+/**
+ * @brief Snapshot of one gamepad as the platform read it.
+ *
+ * Used by the platform poller to find what changed and send events. The game reads the
+ * gamepad through Gamepad instead.
+ */
 struct GamepadState {
     static constexpr size_t ButtonCount = static_cast<size_t>(GamepadButton::Count);
     static constexpr size_t AxisCount = static_cast<size_t>(GamepadAxis::Count);
@@ -69,7 +75,8 @@ struct GamepadState {
     std::string name;
 };
 
-class Gamepad {    
+/** @brief One gamepad. isPressed(), isJustPressed() and isJustReleased() come from InputDevice. */
+class Gamepad : public InputDevice<GamepadButton, GamepadState::ButtonCount> {
 public:
     static constexpr int MaxGamepads = 4;
     static constexpr float DefaultDeadzone = 0.1f;
@@ -83,11 +90,10 @@ public:
     float getDeadzone() const noexcept { return m_deadzone; }
     float getMaxLength() const noexcept { return m_maxLength; }
 
-    bool isConnected() const;
+    bool isConnected() const noexcept { return m_connected; }
 
-    bool isDown(GamepadButton button) const;
-    bool isPressed(GamepadButton button) const;
-    bool isReleased(GamepadButton button) const;
+    /** @brief Name the platform gives the gamepad, empty while disconnected. */
+    const std::string& getName() const noexcept { return m_name; }
 
     /** @brief Determines the position of the left stick, with deadzone applied. */
     math::vec2 getLeftStick() const;
@@ -108,12 +114,17 @@ private:
     // Only InputSystem changes the state
     void setDeadzone(float deadzone) noexcept { m_deadzone = deadzone; }
     void setMaxLength(float maxLength) noexcept { m_maxLength = maxLength; }
-    void update();
+    void update() noexcept { advanceFrame(); }
+    void connect(const std::string& name);
+    /** @brief Releases every button and centers every axis, so nothing stays held. */
+    void disconnect();
+    void setAxis(GamepadAxis axis, float value) noexcept;
 
     float m_deadzone;
     float m_maxLength;
-    GamepadState m_previous;
-    GamepadState m_current;
+    bool m_connected = false;
+    std::array<float, GamepadState::AxisCount> m_axes{};
+    std::string m_name;
 
     friend class InputSystem;
 };

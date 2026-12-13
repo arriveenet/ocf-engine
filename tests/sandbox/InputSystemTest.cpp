@@ -101,10 +101,10 @@ void InputSystemTest::onUpdate(float /*deltaTime*/)
         const Gamepad& gamepad = input.getGamepad(slot);
         for (size_t i = 0; i < GamepadState::ButtonCount; ++i) {
             const auto button = static_cast<GamepadButton>(i);
-            if (gamepad.isPressed(button)) {
+            if (gamepad.isJustPressed(button)) {
                 m_counts[slot][i].pressed++;
             }
-            if (gamepad.isReleased(button)) {
+            if (gamepad.isJustReleased(button)) {
                 m_counts[slot][i].released++;
             }
         }
@@ -169,7 +169,7 @@ void InputSystemTest::drawGamepad(int slot, const Gamepad& gamepad)
         ImGui::TableHeadersRow();
 
         for (size_t i = 0; i < GamepadState::ButtonCount; ++i) {
-            const bool down = gamepad.isDown(static_cast<GamepadButton>(i));
+            const bool down = gamepad.isPressed(static_cast<GamepadButton>(i));
             ImGui::TableNextRow();
             ImGui::TableNextColumn();
             ImGui::TextUnformatted(ButtonNames[i]);
