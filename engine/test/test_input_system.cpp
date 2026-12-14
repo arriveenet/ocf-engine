@@ -3,6 +3,8 @@
 #include "ocf/input/Gamepad.h"
 #include "ocf/input/GamepadEvent.h"
 #include "ocf/input/InputSystem.h"
+#include "ocf/input/KeyboardEvent.h"
+#include "ocf/input/MouseEvent.h"
 #include "ocf/platform/GLFWGamepadPoller.h"
 #include "ocf/platform/GamepadChanges.h"
 
@@ -118,7 +120,7 @@ TEST_F(InputSystemTest, SlotsStartDisconnectedAndReleased)
         const Gamepad& gamepad = input.getGamepad(slot);
         EXPECT_FALSE(gamepad.isConnected());
         for (size_t i = 0; i < GamepadState::ButtonCount; ++i) {
-            EXPECT_FALSE(gamepad.isDown(static_cast<GamepadButton>(i)));
+            EXPECT_FALSE(gamepad.isPressed(static_cast<GamepadButton>(i)));
         }
         for (size_t i = 0; i < GamepadState::AxisCount; ++i) {
             EXPECT_EQ(gamepad.getAxis(static_cast<GamepadAxis>(i)), 0.0f);
@@ -141,21 +143,21 @@ TEST_F(InputSystemTest, PressedLastsUntilTheEndOfTheFrame)
     button(0, GamepadButton::South, true);
 
     const Gamepad& gamepad = input.getGamepad(0);
-    EXPECT_TRUE(gamepad.isDown(GamepadButton::South));
     EXPECT_TRUE(gamepad.isPressed(GamepadButton::South));
-    EXPECT_FALSE(gamepad.isReleased(GamepadButton::South));
-    EXPECT_FALSE(gamepad.isDown(GamepadButton::East));
+    EXPECT_TRUE(gamepad.isJustPressed(GamepadButton::South));
+    EXPECT_FALSE(gamepad.isJustReleased(GamepadButton::South));
+    EXPECT_FALSE(gamepad.isPressed(GamepadButton::East));
 
     input.update();
-    EXPECT_TRUE(gamepad.isDown(GamepadButton::South));
-    EXPECT_FALSE(gamepad.isPressed(GamepadButton::South));
+    EXPECT_TRUE(gamepad.isPressed(GamepadButton::South));
+    EXPECT_FALSE(gamepad.isJustPressed(GamepadButton::South));
 
     button(0, GamepadButton::South, false);
-    EXPECT_FALSE(gamepad.isDown(GamepadButton::South));
-    EXPECT_TRUE(gamepad.isReleased(GamepadButton::South));
+    EXPECT_FALSE(gamepad.isPressed(GamepadButton::South));
+    EXPECT_TRUE(gamepad.isJustReleased(GamepadButton::South));
 
     input.update();
-    EXPECT_FALSE(gamepad.isReleased(GamepadButton::South));
+    EXPECT_FALSE(gamepad.isJustReleased(GamepadButton::South));
 }
 
 TEST_F(InputSystemTest, AliasesReadTheSameButton)
@@ -164,8 +166,8 @@ TEST_F(InputSystemTest, AliasesReadTheSameButton)
     button(0, GamepadButton::Cross, true);
 
     const Gamepad& gamepad = input.getGamepad(0);
-    EXPECT_TRUE(gamepad.isDown(GamepadButton::South));
-    EXPECT_TRUE(gamepad.isDown(GamepadButton::A));
+    EXPECT_TRUE(gamepad.isPressed(GamepadButton::South));
+    EXPECT_TRUE(gamepad.isPressed(GamepadButton::A));
 }
 
 TEST_F(InputSystemTest, AxisEventSetsTheRawValue)
@@ -192,8 +194,8 @@ TEST_F(InputSystemTest, DisconnectionReleasesButtonsAndCentersAxes)
 
     const Gamepad& gamepad = input.getGamepad(0);
     EXPECT_FALSE(gamepad.isConnected());
-    EXPECT_FALSE(gamepad.isDown(GamepadButton::North));
-    EXPECT_TRUE(gamepad.isReleased(GamepadButton::North));
+    EXPECT_FALSE(gamepad.isPressed(GamepadButton::North));
+    EXPECT_TRUE(gamepad.isJustReleased(GamepadButton::North));
     EXPECT_EQ(gamepad.getAxis(GamepadAxis::LeftX), 0.0f);
     EXPECT_EQ(gamepad.getAxis(GamepadAxis::RightTrigger), 0.0f);
     EXPECT_EQ(gamepad.getLeftStick(), math::vec2(0.0f, 0.0f));
@@ -217,8 +219,8 @@ TEST_F(InputSystemTest, ButtonHeldWhileUnpluggingIsNotHeldAfterReconnecting)
 
     const Gamepad& gamepad = input.getGamepad(0);
     EXPECT_TRUE(gamepad.isConnected());
-    EXPECT_FALSE(gamepad.isDown(GamepadButton::East));
     EXPECT_FALSE(gamepad.isPressed(GamepadButton::East));
+    EXPECT_FALSE(gamepad.isJustPressed(GamepadButton::East));
 }
 
 TEST_F(InputSystemTest, OutOfRangeSlotsAreIgnoredAndReadAsEmpty)
@@ -229,13 +231,13 @@ TEST_F(InputSystemTest, OutOfRangeSlotsAreIgnoredAndReadAsEmpty)
 
     for (int slot = 0; slot < Gamepad::MaxGamepads; ++slot) {
         EXPECT_FALSE(input.getGamepad(slot).isConnected());
-        EXPECT_FALSE(input.getGamepad(slot).isDown(GamepadButton::South));
+        EXPECT_FALSE(input.getGamepad(slot).isPressed(GamepadButton::South));
         EXPECT_EQ(input.getGamepad(slot).getAxis(GamepadAxis::LeftX), 0.0f);
     }
 
     const Gamepad& empty = input.getGamepad(Gamepad::MaxGamepads);
     EXPECT_FALSE(empty.isConnected());
-    EXPECT_FALSE(empty.isDown(GamepadButton::South));
+    EXPECT_FALSE(empty.isPressed(GamepadButton::South));
     EXPECT_EQ(&empty, &input.getGamepad(-1));
 }
 
@@ -269,6 +271,118 @@ TEST_F(InputSystemTest, SticksAndTriggersApplyTheDeadzone)
 // ------------------------------------------------------------------------------------------------
 // Gamepad::applyDeadzone
 // ------------------------------------------------------------------------------------------------
+
+// ------------------------------------------------------------------------------------------------
+// Keyboard and Mouse
+// ------------------------------------------------------------------------------------------------
+
+namespace {
+
+void sendKey(EventDispatcher& dispatcher, KeyCode key, bool pressed)
+{
+    KeyboardEvent event(key, pressed);
+    dispatcher.dispatch(event);
+}
+
+void sendMouseButton(EventDispatcher& dispatcher, MouseButton button, bool pressed)
+{
+    MouseEvent event(pressed ? MouseEvent::MouseEventType::Down : MouseEvent::MouseEventType::Up);
+    event.setMouseButton(button);
+    dispatcher.dispatch(event);
+}
+
+void sendMouseMove(EventDispatcher& dispatcher, const math::vec2& from, const math::vec2& to)
+{
+    MouseEvent event(MouseEvent::MouseEventType::Move);
+    event.setLastPosition(from);
+    event.setPosition(to);
+    dispatcher.dispatch(event);
+}
+
+} // namespace
+
+TEST_F(InputSystemTest, KeyPressedAndReleasedLastOneFrame)
+{
+    const Keyboard& keyboard = input.getKeyboard();
+    EXPECT_FALSE(keyboard.isAnyPressed());
+
+    sendKey(dispatcher, KeyCode::W, true);
+    EXPECT_TRUE(keyboard.isPressed(KeyCode::W));
+    EXPECT_TRUE(keyboard.isJustPressed(KeyCode::W));
+    EXPECT_TRUE(keyboard.isAnyJustPressed());
+    EXPECT_FALSE(keyboard.isPressed(KeyCode::S));
+
+    input.update();
+    EXPECT_TRUE(keyboard.isPressed(KeyCode::W));
+    EXPECT_FALSE(keyboard.isJustPressed(KeyCode::W));
+    EXPECT_FALSE(keyboard.isAnyJustPressed());
+
+    sendKey(dispatcher, KeyCode::W, false);
+    EXPECT_FALSE(keyboard.isPressed(KeyCode::W));
+    EXPECT_TRUE(keyboard.isJustReleased(KeyCode::W));
+
+    input.update();
+    EXPECT_FALSE(keyboard.isJustReleased(KeyCode::W));
+}
+
+TEST_F(InputSystemTest, RepeatedKeyIsNotPressedAgain)
+{
+    sendKey(dispatcher, KeyCode::Space, true);
+    input.update();
+    sendKey(dispatcher, KeyCode::Space, true); // GLFW_REPEAT
+    EXPECT_TRUE(input.getKeyboard().isPressed(KeyCode::Space));
+    EXPECT_FALSE(input.getKeyboard().isJustPressed(KeyCode::Space));
+}
+
+TEST_F(InputSystemTest, UnknownKeyIsIgnored)
+{
+    sendKey(dispatcher, KeyCode::Unknown, true);
+    EXPECT_FALSE(input.getKeyboard().isAnyPressed());
+}
+
+TEST_F(InputSystemTest, MouseButtonsAreTrackedByFlag)
+{
+    const Mouse& mouse = input.getMouse();
+
+    sendMouseButton(dispatcher, MouseButton::Right, true);
+    EXPECT_TRUE(mouse.isPressed(MouseButton::Right));
+    EXPECT_TRUE(mouse.isJustPressed(MouseButton::Right));
+    EXPECT_FALSE(mouse.isPressed(MouseButton::Left));
+
+    input.update();
+    sendMouseButton(dispatcher, MouseButton::Right, false);
+    EXPECT_TRUE(mouse.isJustReleased(MouseButton::Right));
+}
+
+TEST_F(InputSystemTest, InvalidMouseButtonIsIgnored)
+{
+    sendMouseButton(dispatcher, MouseButton::ButtonMax, true);
+    EXPECT_FALSE(input.getMouse().isAnyPressed());
+    EXPECT_FALSE(input.getMouse().isPressed(MouseButton::ButtonMax));
+}
+
+TEST_F(InputSystemTest, MouseDeltaAddsUpDuringTheFrameAndResets)
+{
+    const Mouse& mouse = input.getMouse();
+
+    sendMouseMove(dispatcher, math::vec2(10.0f, 10.0f), math::vec2(13.0f, 8.0f));
+    sendMouseMove(dispatcher, math::vec2(13.0f, 8.0f), math::vec2(15.0f, 9.0f));
+    EXPECT_EQ(mouse.getDelta().x, 5.0f);
+    EXPECT_EQ(mouse.getDelta().y, -1.0f);
+    EXPECT_EQ(mouse.getPosition().x, 15.0f);
+    EXPECT_EQ(mouse.getPosition().y, 9.0f);
+
+    input.update();
+    EXPECT_EQ(mouse.getDelta().x, 0.0f);
+    EXPECT_EQ(mouse.getDelta().y, 0.0f);
+    EXPECT_EQ(mouse.getPosition().x, 15.0f);
+}
+
+TEST_F(InputSystemTest, CursorModeIsKeptWithoutAWindow)
+{
+    input.setCursorMode(CursorMode::Locked);
+    EXPECT_EQ(input.getMouse().getCursorMode(), CursorMode::Locked);
+}
 
 TEST(GamepadDeadzoneTest, ValueInsideTheDeadzoneIsZero)
 {

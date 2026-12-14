@@ -40,64 +40,57 @@ Gamepad::Gamepad(float deadzone, float maxLength)
 {
 }
 
-bool Gamepad::isConnected() const
-{
-    return m_current.connected;
-}
-
-bool Gamepad::isDown(GamepadButton button) const
-{
-    return m_current.buttons[static_cast<size_t>(button)];
-}
-
-bool Gamepad::isPressed(GamepadButton button) const
-{
-    const bool isDown = m_current.buttons[static_cast<size_t>(button)];
-    const bool wasDown = m_previous.buttons[static_cast<size_t>(button)];
-    return isDown && !wasDown;
-}
-
-bool Gamepad::isReleased(GamepadButton button) const
-{
-    const bool isDown = m_current.buttons[static_cast<size_t>(button)];
-    const bool wasDown = m_previous.buttons[static_cast<size_t>(button)];
-    return !isDown && wasDown;
-}
-
 math::vec2 Gamepad::getLeftStick() const
 {
-    math::vec2 axes(m_current.axes[static_cast<size_t>(GamepadAxis::LeftX)],
-                    m_current.axes[static_cast<size_t>(GamepadAxis::LeftY)]);
+    math::vec2 axes(m_axes[static_cast<size_t>(GamepadAxis::LeftX)],
+                    m_axes[static_cast<size_t>(GamepadAxis::LeftY)]);
     return applyDeadzone(axes, m_deadzone, m_maxLength);
 }
 
 math::vec2 Gamepad::getRightStick() const
 {
-    math::vec2 axes(m_current.axes[static_cast<size_t>(GamepadAxis::RightX)],
-                    m_current.axes[static_cast<size_t>(GamepadAxis::RightY)]);
+    math::vec2 axes(m_axes[static_cast<size_t>(GamepadAxis::RightX)],
+                    m_axes[static_cast<size_t>(GamepadAxis::RightY)]);
     return applyDeadzone(axes, m_deadzone, m_maxLength);
 }
 
 float Gamepad::getLeftTrigger() const
 {
-    const float value = m_current.axes[static_cast<size_t>(GamepadAxis::LeftTrigger)];
+    const float value = m_axes[static_cast<size_t>(GamepadAxis::LeftTrigger)];
     return applyDeadzone(value, m_deadzone);
 }
 
 float Gamepad::getRightTrigger() const
 {
-    const float value = m_current.axes[static_cast<size_t>(GamepadAxis::RightTrigger)];
+    const float value = m_axes[static_cast<size_t>(GamepadAxis::RightTrigger)];
     return applyDeadzone(value, m_deadzone);
 }
 
 float Gamepad::getAxis(GamepadAxis axis) const
 {
-    return m_current.axes[static_cast<size_t>(axis)];
+    return m_axes[static_cast<size_t>(axis)];
 }
 
-void Gamepad::update()
+void Gamepad::connect(const std::string& name)
 {
-    m_previous = m_current;
+    m_connected = true;
+    m_name = name;
+}
+
+void Gamepad::disconnect()
+{
+    m_connected = false;
+    m_name.clear();
+    m_axes = {};
+    releaseAll();
+}
+
+void Gamepad::setAxis(GamepadAxis axis, float value) noexcept
+{
+    const size_t index = static_cast<size_t>(axis);
+    if (index < m_axes.size()) {
+        m_axes[index] = value;
+    }
 }
 
 } // namespace ocf

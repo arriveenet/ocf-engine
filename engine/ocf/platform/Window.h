@@ -2,6 +2,7 @@
 
 #pragma once
 #include "ocf/core/compiler.h"
+#include "ocf/input/Mouse.h"
 #include "ocf/platform/Application.h"
 #include <string>
 
@@ -71,6 +72,9 @@ public:
 
     /** Get native handle */
     virtual NativeHandle getNativeHandle() const = 0;
+
+    /** Show, hide or lock the cursor. Use InputSystem::setCursorMode() from the game. */
+    virtual void setCursorMode(CursorMode /*mode*/) {}
 
 protected:
     std::string m_title;

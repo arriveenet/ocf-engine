@@ -292,6 +292,32 @@ uiCamera->orthographic(0.0f, width, 0.0f, height);
 
 **ビュー行列とカメラ位置は `lookAt()` で設定した値だけで決まり、付けたノードのトランスフォームは反映されない。** カメラを動かすときは `lookAt()` を呼び直す。
 
+### FirstPersonCamera と FirstPersonController
+
+一人称カメラは「カメラ」と「入力→カメラ操作の変換」を分けている。
+
+| クラス | 役割 |
+| --- | --- |
+| `FirstPersonCamera`（`scene/3d`） | `Camera` の派生。yaw / pitch と位置を持ち、`addLookInput()` / `setMoveInput()` で受け取った値から姿勢を更新する。入力デバイスを知らない。 |
+| `FirstPersonController`（`scene/3d`） | `InputSystem` のキーボード・マウス・ゲームパッドを読み、カメラに値を渡す。キー割り当て（`Bindings`）はここだけにある。 |
+
+```cpp
+Node* node = m_world->getRoot()->createChild();
+// コントローラを先に追加すると、カメラが同じフレームで入力を反映する
+auto* controller = node->addComponent<FirstPersonController>(engine.getInputSystem(), nullptr);
+auto* camera = node->addComponent<FirstPersonCamera>();
+controller->setCamera(camera);
+
+camera->perspective(math::radians(60.0f), aspect, 0.1f, 100.0f);
+camera->lookAt(math::vec3(0.0f, 1.0f, 5.0f), math::vec3(0.0f));
+view->setCamera(camera);
+
+// マウスで視点を回すときはカーソルをロックする
+engine.getInputSystem().setCursorMode(CursorMode::Locked);
+```
+
+キー割り当てを変えたい、AI やリプレイで動かしたいときは、コントローラを差し替えるか、シーンから直接 `addLookInput()` / `setMoveInput()` を呼ぶ。
+
 ---
 
 ## 実装例
