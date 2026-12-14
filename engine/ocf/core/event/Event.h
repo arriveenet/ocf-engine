@@ -8,6 +8,7 @@ namespace ocf {
 enum class EventType {
     KeyboardEvent,
     MouseEvent,
+    GamepadEvent,
     WindowResizeEvent,
     FramebufferResizeEvent,
     Custom, //!< Events defined by the application

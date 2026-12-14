@@ -3,8 +3,10 @@
 #include "ocf/platform/GLFWWindow.h"
 
 #include "ocf/core/event/EventDispatcher.h"
-#include "ocf/core/event/Events.h"
-#include "ocf/core/input/KeyCode.h"
+#include "ocf/core/event/WindowEvent.h"
+#include "ocf/input/KeyboardEvent.h"
+#include "ocf/input/MouseEvent.h"
+#include "ocf/input/KeyCode.h"
 #include "ocf/core/Logger.h"
 #include "ocf/platform/platform.h"
 
@@ -207,6 +209,7 @@ static const std::unordered_map<int, KeyCode> g_keyCodeMap = {
 
 GLFWWindow::GLFWWindow(EventDispatcher& eventDispatcher)
     : Window(eventDispatcher)
+    , m_gamepadPoller(eventDispatcher)
 {
 }
 
@@ -261,6 +264,7 @@ bool GLFWWindow::create(const Application::Config& config, std::string_view titl
 void GLFWWindow::pollEvents()
 {
     glfwPollEvents();
+    m_gamepadPoller.poll();
 }
 
 bool GLFWWindow::windowShouldClose() const
@@ -305,6 +309,33 @@ Window::NativeHandle GLFWWindow::getNativeHandle() const
     return handle;
 }
 
+void GLFWWindow::setCursorMode(CursorMode mode)
+{
+    if (m_pMainWindow == nullptr) {
+        return;
+    }
+
+    int glfwMode = GLFW_CURSOR_NORMAL;
+    switch (mode) {
+    case CursorMode::Normal: glfwMode = GLFW_CURSOR_NORMAL; break;
+    case CursorMode::Hidden: glfwMode = GLFW_CURSOR_HIDDEN; break;
+    case CursorMode::Locked: glfwMode = GLFW_CURSOR_DISABLED; break;
+    }
+    glfwSetInputMode(m_pMainWindow, GLFW_CURSOR, glfwMode);
+
+    // Unaccelerated motion suits camera control better
+    if (glfwRawMouseMotionSupported()) {
+        glfwSetInputMode(m_pMainWindow, GLFW_RAW_MOUSE_MOTION,
+                         mode == CursorMode::Locked ? GLFW_TRUE : GLFW_FALSE);
+    }
+
+    // The cursor position jumps when the mode changes; start the next delta from the new one
+    double xpos, ypos;
+    glfwGetCursorPos(m_pMainWindow, &xpos, &ypos);
+    m_mousePosition = math::vec2(static_cast<float>(xpos), static_cast<float>(ypos));
+    m_lastMousePosition = m_mousePosition;
+}
+
 void GLFWWindow::onGLFWMouseButtonCallback(GLFWwindow* window, int button, int action, int mods)
 {
     double xpos, ypos;
@@ -323,6 +354,9 @@ void GLFWWindow::onGLFWMouseButtonCallback(GLFWwindow* window, int button, int a
     }
 
     MouseEvent event(eventType);
+    if (button >= 0 && button <= GLFW_MOUSE_BUTTON_LAST) {
+        event.setMouseButton(static_cast<MouseButton>(1 << button));
+    }
     event.setPosition(math::vec2(xpos, ypos));
     m_eventDispatcher.dispatch<MouseEvent>(event);
 }

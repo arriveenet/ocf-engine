@@ -9,13 +9,16 @@ add_executable(test_${TARGET}
     test_base64.cpp
     test_dpcm.cpp
     test_event_dispatcher.cpp
+    test_file_system.cpp
     test_geometric.cpp
     test_imgui.cpp
+    test_input_system.cpp
     test_jobsystem.cpp
     test_main.cpp
     test_mat2.cpp
     test_mat3.cpp
     test_mat4.cpp
+    test_noise.cpp
     test_matrix_transform.cpp
     test_quat.cpp
     test_rect.cpp

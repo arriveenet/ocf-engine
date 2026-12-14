@@ -7,8 +7,8 @@
 #include "ocf/rhi/Device.h"
 #include "ocf/rhi/ImGuiBackend.h"
 
-#include "ocf/core/event/KeyboardEvent.h"
-#include "ocf/core/event/MouseEvent.h"
+#include "ocf/input/KeyboardEvent.h"
+#include "ocf/input/MouseEvent.h"
 
 #include <imgui.h>
 #include <imgui_impl_glfw.h>

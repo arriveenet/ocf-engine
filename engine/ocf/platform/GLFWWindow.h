@@ -2,6 +2,7 @@
 
 #pragma once
 #include "ocf/platform/Window.h"
+#include "ocf/platform/GLFWGamepadPoller.h"
 #include "ocf/math/vec2.h"
 
 #include <GLFW/glfw3.h>
@@ -28,6 +29,8 @@ public:
 
     NativeHandle getNativeHandle() const override;
 
+    void setCursorMode(CursorMode mode) override;
+
     GLFWwindow* getHandle() const noexcept { return m_pMainWindow; }
 
 private:
@@ -42,6 +45,7 @@ private:
     GLFWwindow* m_pMainWindow = nullptr;
     math::vec2 m_mousePosition = {0.0f, 0.0f};
     math::vec2 m_lastMousePosition = {0.0f, 0.0f};
+    GLFWGamepadPoller m_gamepadPoller;
 };
 
 } // namespace ocf

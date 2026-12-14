@@ -30,8 +30,13 @@ public:
 
     const math::vec3& getPosition() const noexcept { return m_position; }
 
-    void lookAt(const math::vec3&, const math::vec3& center,
-                const math::vec3& up = math::vec3(0.0f, 1.0f, 0.0f));
+    /**
+     * @brief Places the camera at eye, looking at center.
+     *
+     * Derived cameras override it to keep their own state (e.g. yaw and pitch) in step.
+     */
+    virtual void lookAt(const math::vec3& eye, const math::vec3& center,
+                        const math::vec3& up = math::vec3(0.0f, 1.0f, 0.0f));
 
 private:
     Type m_type;
