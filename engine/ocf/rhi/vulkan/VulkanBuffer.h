@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: MIT
 #pragma once
 
+#include "ocf/rhi/vulkan/VulkanMemoryAllocator.h"
 #include "ocf/rhi/vulkan/resource/GpuResourceBase.h"
 
 #include "ocf/rhi/Device.h"
@@ -35,8 +36,8 @@ public:
     BufferResource(const BufferResource&) = delete;
     BufferResource& operator=(const BufferResource&) = delete;
 
-    explicit BufferResource(VkDevice device)
-        : m_device{device} {}
+    explicit BufferResource(VmaAllocator allocator)
+        : m_allocator{allocator} {}
     virtual ~BufferResource() { cleanup(); }
     virtual void cleanup();
 
@@ -51,6 +52,7 @@ public:
     VkBuffer getBuffer() const override { return m_buffer; }
     VkDeviceSize getBufferSize() const override { return m_size; }
 
+    /** Host-visible buffers stay mapped for their whole lifetime: returns nullptr otherwise */
     void* map() override;
     void unmap() override;
 
@@ -61,9 +63,10 @@ protected:
 
     bool createBuffer(const VkBufferCreateInfo& createInfo, VkMemoryPropertyFlags memProps);
 
-    VkDevice m_device = VK_NULL_HANDLE;
+    VmaAllocator m_allocator = nullptr;
     VkBuffer m_buffer{};
-    VkDeviceMemory m_memory{};
+    VmaAllocation m_allocation = nullptr;
+    void* m_mappedData = nullptr;
     VkDeviceSize m_size{};
     VkMemoryPropertyFlags m_memProps{};
     VkAccessFlags m_accessFlags = VK_ACCESS_NONE;
@@ -72,22 +75,16 @@ protected:
 struct VulkanVertexBuffer : public RHIVertexBuffer, BufferResource<VulkanVertexBuffer> {
     Handle<RHIVertexBufferInfo> vbih;
 
-    explicit VulkanVertexBuffer(VkDevice device, Handle<RHIVertexBufferInfo> vbih);
+    explicit VulkanVertexBuffer(VmaAllocator allocator, Handle<RHIVertexBufferInfo> vbih);
     ~VulkanVertexBuffer() override = default;
-
-    void* map() override;
-    void unmap() override;
 
     bool initialize(VkDeviceSize size, VkMemoryPropertyFlags memProps);
 
 };
 
 struct VulkanIndexBuffer : public RHIIndexBuffer, BufferResource<VulkanIndexBuffer> {
-    explicit VulkanIndexBuffer(VkDevice device);
+    explicit VulkanIndexBuffer(VmaAllocator allocator);
     ~VulkanIndexBuffer() override = default;
-
-    void* map() override;
-    void unmap() override;
 
     bool initialize(VkDeviceSize size, VkMemoryPropertyFlags memProps);
 };
@@ -101,14 +98,11 @@ private:
 public:
     virtual ~StagingBuffer() = default;
 
-    void* map() override;
-    void unmap() override;
+    bool initialize(VmaAllocator allocator, VkDeviceSize size);
 
-    bool initialize(VkDevice device, VkDeviceSize size);
-
-    static std::shared_ptr<StagingBuffer> create(VkDevice device, VkDeviceSize size) {
+    static std::shared_ptr<StagingBuffer> create(VmaAllocator allocator, VkDeviceSize size) {
         auto buffer = GpuResourceBase::create();
-        if (!buffer->initialize(device, size)) {
+        if (!buffer->initialize(allocator, size)) {
             return nullptr;
         }
         return buffer;
@@ -122,15 +116,12 @@ public:
     UniformBuffer() = default;
     virtual ~UniformBuffer() = default;
 
-    void* map() override;
-    void unmap() override;
+    bool initialize(VmaAllocator allocator, VkDeviceSize size);
 
-    bool initialize(VkDevice device, VkDeviceSize size);
-
-    static std::shared_ptr<UniformBuffer> create(VkDevice device, VkDeviceSize size)
+    static std::shared_ptr<UniformBuffer> create(VmaAllocator allocator, VkDeviceSize size)
     {
         auto buffer = GpuResourceBase::create();
-        if (!buffer->initialize(device, size)) {
+        if (!buffer->initialize(allocator, size)) {
             return nullptr;
         }
         return buffer;

@@ -35,7 +35,7 @@ bool ResourceUploader::uploadBuffer(IBufferResource* target, const void* pData, 
         return false;
     }
 
-    auto stagingBuffer = StagingBuffer::create(m_vulkanDevice->getDevice(), size);
+    auto stagingBuffer = StagingBuffer::create(m_vulkanDevice->getAllocator(), size);
     if (!stagingBuffer) {
         return false;
     }

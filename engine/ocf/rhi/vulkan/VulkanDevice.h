@@ -5,6 +5,7 @@
 #include "ocf/rhi/HandleAllocator.h"
 #include "ocf/rhi/vulkan/VulkanUtility.h"
 #include "ocf/rhi/vulkan/VulkanHandles.h"
+#include "ocf/rhi/vulkan/VulkanMemoryAllocator.h"
 #include "ocf/rhi/vulkan/resource/SamplerCache.h"
 
 #include "ocf/rhi/Device.h"
@@ -15,11 +16,6 @@
 #include <deque>
 #include <memory>
 #include <vector>
-
-// Forward declaration so that this header does not need vk_mem_alloc.h
-// (vkmemalloc is a private dependency of the engine)
-struct VmaAllocator_T;
-using VmaAllocator = VmaAllocator_T*;
 
 namespace ocf::rhi {
 

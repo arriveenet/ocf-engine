@@ -1,33 +1,32 @@
 // SPDX-License-Identifier: MIT
 #include "ocf/rhi/vulkan/VulkanBuffer.h"
 
-#include "ocf/rhi/vulkan/VulkanDevice.h"
+#include <vk_mem_alloc.h>
 
 namespace ocf::rhi {
 
 template <typename T>
 void BufferResource<T>::cleanup()
 {
-    if (m_buffer != VK_NULL_HANDLE) {
-        vkDestroyBuffer(m_device, m_buffer, nullptr);
+    if (m_buffer != VK_NULL_HANDLE || m_allocation != nullptr) {
+        vmaDestroyBuffer(m_allocator, m_buffer, m_allocation);
         m_buffer = VK_NULL_HANDLE;
+        m_allocation = nullptr;
     }
-    if (m_memory != VK_NULL_HANDLE) {
-        vkFreeMemory(m_device, m_memory, nullptr);
-        m_memory = VK_NULL_HANDLE;
-    }
+    m_mappedData = nullptr;
     m_size = 0;
 }
 
 template <typename T>
 void* BufferResource<T>::map()
 {
-    return nullptr;
+    return m_mappedData;
 }
 
 template <typename T>
 void BufferResource<T>::unmap()
 {
+    // Host-visible buffers are persistently mapped and HOST_COHERENT, so there is nothing to do
 }
 
 template <typename T>
@@ -44,55 +43,40 @@ template <typename T>
 bool BufferResource<T>::createBuffer(const VkBufferCreateInfo& createInfo,
                                      VkMemoryPropertyFlags memProps)
 {
-    auto result = vkCreateBuffer(m_device, &createInfo, nullptr, &m_buffer);
+    const bool hostVisible = (memProps & VK_MEMORY_PROPERTY_HOST_VISIBLE_BIT) != 0;
+
+    VmaAllocationCreateInfo allocCreateInfo{};
+    if (hostVisible) {
+        // Written sequentially from the CPU (memcpy) and kept mapped
+        allocCreateInfo.flags = VMA_ALLOCATION_CREATE_HOST_ACCESS_SEQUENTIAL_WRITE_BIT
+                              | VMA_ALLOCATION_CREATE_MAPPED_BIT;
+        allocCreateInfo.usage = VMA_MEMORY_USAGE_AUTO;
+    } else {
+        allocCreateInfo.usage = VMA_MEMORY_USAGE_AUTO_PREFER_DEVICE;
+    }
+    // Keep the properties the callers rely on (e.g. HOST_COHERENT, so that no flush is needed)
+    allocCreateInfo.requiredFlags = memProps;
+
+    VmaAllocationInfo allocInfo{};
+    const VkResult result = vmaCreateBuffer(m_allocator, &createInfo, &allocCreateInfo, &m_buffer,
+                                            &m_allocation, &allocInfo);
     if (result != VK_SUCCESS) {
+        m_buffer = VK_NULL_HANDLE;
+        m_allocation = nullptr;
         return false;
     }
 
-    VkMemoryRequirements memRequirements;
-    vkGetBufferMemoryRequirements(m_device, m_buffer, &memRequirements);
-
-    VkMemoryAllocateInfo allocInfo{
-        .sType = VK_STRUCTURE_TYPE_MEMORY_ALLOCATE_INFO,
-        .allocationSize = memRequirements.size,
-        .memoryTypeIndex = VulkanDevice::findMemoryType(memRequirements, memProps),
-    };
-
-    result = vkAllocateMemory(m_device, &allocInfo, nullptr, &m_memory);
-    if (result != VK_SUCCESS) {
-        return false;
-    }
-
-    vkBindBufferMemory(m_device, m_buffer, m_memory, 0);
+    m_mappedData = hostVisible ? allocInfo.pMappedData : nullptr;
     m_size = createInfo.size;
     m_memProps = memProps;
 
     return true;
 }
 
-VulkanVertexBuffer::VulkanVertexBuffer(VkDevice device, Handle<RHIVertexBufferInfo> vbih)
-    : BufferResource(device)
+VulkanVertexBuffer::VulkanVertexBuffer(VmaAllocator allocator, Handle<RHIVertexBufferInfo> vbih)
+    : BufferResource(allocator)
     , vbih(vbih)
 {
-}
-
-void* VulkanVertexBuffer::map()
-{
-    if (!(m_memProps & VK_MEMORY_PROPERTY_HOST_VISIBLE_BIT)) {
-        return nullptr;
-    }
-
-    void* mapped = nullptr;
-    vkMapMemory(m_device, m_memory, 0, m_size, 0, &mapped);
-    return mapped;
-}
-
-void VulkanVertexBuffer::unmap()
-{
-    if (!(m_memProps & VK_MEMORY_PROPERTY_HOST_VISIBLE_BIT)) {
-        return;
-    }
-    vkUnmapMemory(m_device, m_memory);
 }
 
 bool VulkanVertexBuffer::initialize(VkDeviceSize size, VkMemoryPropertyFlags memProps)
@@ -107,28 +91,9 @@ bool VulkanVertexBuffer::initialize(VkDeviceSize size, VkMemoryPropertyFlags mem
     return createBuffer(bufferInfo, memProps);
 }
 
-VulkanIndexBuffer::VulkanIndexBuffer(VkDevice device)
-    : BufferResource(device)
+VulkanIndexBuffer::VulkanIndexBuffer(VmaAllocator allocator)
+    : BufferResource(allocator)
 {
-}
-
-void* VulkanIndexBuffer::map()
-{
-    if (!(m_memProps & VK_MEMORY_PROPERTY_HOST_VISIBLE_BIT)) {
-        return nullptr;
-    }
-
-    void* mapped = nullptr;
-    vkMapMemory(m_device, m_memory, 0, m_size, 0, &mapped);
-    return mapped;
-}
-
-void VulkanIndexBuffer::unmap()
-{
-    if (!(m_memProps & VK_MEMORY_PROPERTY_HOST_VISIBLE_BIT)) {
-        return;
-    }
-    vkUnmapMemory(m_device, m_memory);
 }
 
 bool VulkanIndexBuffer::initialize(VkDeviceSize size, VkMemoryPropertyFlags memProps)
@@ -147,21 +112,9 @@ StagingBuffer::StagingBuffer()
 {
 }
 
-void* StagingBuffer::map()
+bool StagingBuffer::initialize(VmaAllocator allocator, VkDeviceSize size)
 {
-    void* mapped = nullptr;
-    vkMapMemory(m_device, m_memory, 0, m_size, 0, &mapped);
-    return mapped;
-}
-
-void StagingBuffer::unmap()
-{
-    vkUnmapMemory(m_device, m_memory);
-}
-
-bool StagingBuffer::initialize(VkDevice device, VkDeviceSize size)
-{
-    m_device = device;
+    m_allocator = allocator;
 
     VkBufferCreateInfo bufferInfo{
         .sType = VK_STRUCTURE_TYPE_BUFFER_CREATE_INFO,
@@ -175,22 +128,9 @@ bool StagingBuffer::initialize(VkDevice device, VkDeviceSize size)
     return createBuffer(bufferInfo, memProps);
 }
 
-
-void* UniformBuffer::map()
+bool UniformBuffer::initialize(VmaAllocator allocator, VkDeviceSize size)
 {
-    void* mapped = nullptr;
-    vkMapMemory(m_device, m_memory, 0, m_size, 0, &mapped);
-    return mapped;
-}
-
-void UniformBuffer::unmap()
-{
-    vkUnmapMemory(m_device, m_memory);
-}
-
-bool UniformBuffer::initialize(VkDevice device, VkDeviceSize size)
-{
-    m_device = device;
+    m_allocator = allocator;
 
     VkBufferCreateInfo bufferInfo{
         .sType = VK_STRUCTURE_TYPE_BUFFER_CREATE_INFO,

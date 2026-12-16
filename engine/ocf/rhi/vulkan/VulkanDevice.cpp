@@ -187,7 +187,7 @@ VertexBufferInfoHandle VulkanDevice::createVertexBufferInfo(uint8_t attributeCou
 VertexBufferHandle VulkanDevice::createVertexBuffer(uint32_t bufferSize, BufferUsage usage,
                                                     VertexBufferInfoHandle vbih)
 {
-    Handle<VulkanVertexBuffer> handle = initHandle<VulkanVertexBuffer>(m_device, vbih);
+    Handle<VulkanVertexBuffer> handle = initHandle<VulkanVertexBuffer>(m_allocator, vbih);
     VulkanVertexBuffer* vb = handle_cast<VulkanVertexBuffer*>(handle);
 
     if (!vb->initialize(bufferSize, VK_MEMORY_PROPERTY_DEVICE_LOCAL_BIT)) {
@@ -201,7 +201,7 @@ VertexBufferHandle VulkanDevice::createVertexBuffer(uint32_t bufferSize, BufferU
 IndexBufferHandle VulkanDevice::createIndexBuffer(ElementType elementType, uint32_t indexCount,
                                                   BufferUsage usage)
 {
-    Handle<VulkanIndexBuffer> handle = initHandle<VulkanIndexBuffer>(m_device);
+    Handle<VulkanIndexBuffer> handle = initHandle<VulkanIndexBuffer>(m_allocator);
     VulkanIndexBuffer* ib = handle_cast<VulkanIndexBuffer*>(handle);
 
     const uint8_t elementSize = static_cast<uint8_t>(getElementTypeSize(elementType));
@@ -224,7 +224,7 @@ BufferObjectHandle VulkanDevice::createBufferObject(BufferType type, uint32_t by
     VulkanBufferObject* bo = handle_cast<VulkanBufferObject*>(handle);
 
     if (type == BufferType::Uniform) {
-        bo->buffer = UniformBuffer::create(m_device, byteCount);
+        bo->buffer = UniformBuffer::create(m_allocator, byteCount);
     }
 
     return Handle<BufferObjectHandle>{handle.getId()};
@@ -777,7 +777,7 @@ void VulkanDevice::updateTextureImage(TextureHandle handle, uint8_t level, uint3
     };
 
     // Create staging buffer
-    auto staging = StagingBuffer::create(m_device, data.size);
+    auto staging = StagingBuffer::create(m_allocator, data.size);
     memcpy(staging->map(), data.getBuffer(), data.size);
     staging->unmap();
 
