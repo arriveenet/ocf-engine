@@ -16,6 +16,11 @@
 #include <memory>
 #include <vector>
 
+// Forward declaration so that this header does not need vk_mem_alloc.h
+// (vkmemalloc is a private dependency of the engine)
+struct VmaAllocator_T;
+using VmaAllocator = VmaAllocator_T*;
+
 namespace ocf::rhi {
 
 class VulkanCommandBuffer;
@@ -129,6 +134,8 @@ public:
 
     VkDevice getDevice() const noexcept { return m_device; }
 
+    VmaAllocator getAllocator() const noexcept { return m_allocator; }
+
     VulkanContext& getContext() const noexcept { return m_context; }
 
     VkCommandPool getCommandPool() const noexcept { return m_commandPool; }
@@ -201,6 +208,8 @@ private:
 
     VulkanResult createLogicalDevice();
 
+    VulkanResult createMemoryAllocator();
+
     VulkanResult createCommandPool();
 
     VulkanResult createDescriptorPool();
@@ -263,6 +272,7 @@ private:
     HandleAllocatorVK m_handleAllocator;
 
     VkDevice m_device = VK_NULL_HANDLE;
+    VmaAllocator m_allocator = nullptr;
     VkQueue m_graphicsQueue = VK_NULL_HANDLE;
     VkCommandPool m_commandPool = VK_NULL_HANDLE;
     VkDescriptorPool m_descriptorPool = VK_NULL_HANDLE;

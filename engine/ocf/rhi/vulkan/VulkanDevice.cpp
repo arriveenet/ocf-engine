@@ -19,6 +19,7 @@
 #include <algorithm>
 #include <cstring>
 #include <thread>
+#include <vk_mem_alloc.h>
 #include <vulkan/vulkan_core.h>
 
 namespace {
@@ -75,6 +76,13 @@ bool VulkanDevice::initialize()
 {
     // Create logical device and queues
     VulkanResult result = createLogicalDevice();
+    if (!result) {
+        VulkanUtility::logError(result.unwrapErr());
+        return false;
+    }
+
+    // Create memory allocator
+    result = createMemoryAllocator();
     if (!result) {
         VulkanUtility::logError(result.unwrapErr());
         return false;
@@ -155,6 +163,12 @@ void VulkanDevice::terminate()
 
     vkDestroyCommandPool(m_device, m_commandPool, nullptr);
     m_commandPool = VK_NULL_HANDLE;
+
+    // Every allocation must be freed by now: VMA asserts on leaked allocations
+    if (m_allocator != nullptr) {
+        vmaDestroyAllocator(m_allocator);
+        m_allocator = nullptr;
+    }
 
     vkDestroyDevice(m_device, nullptr);
     m_device = VK_NULL_HANDLE;
@@ -1035,6 +1049,23 @@ VulkanResult VulkanDevice::createLogicalDevice()
     }
 
     vkGetDeviceQueue(m_device, indices.graphicsFamily.value(), 0, &m_graphicsQueue);
+
+    return VulkanResult::Ok();
+}
+
+VulkanResult VulkanDevice::createMemoryAllocator()
+{
+    VmaAllocatorCreateInfo createInfo{
+        .physicalDevice = m_context.getPhysicalDevice(),
+        .device = m_device,
+        .instance = m_context.getInstance(),
+        .vulkanApiVersion = VK_API_VERSION_1_3,
+    };
+
+    VkResult result = vmaCreateAllocator(&createInfo, &m_allocator);
+    if (result != VK_SUCCESS) {
+        return VulkanResult::Err(VK_ERROR(result, "Failed to create memory allocator"));
+    }
 
     return VulkanResult::Ok();
 }
