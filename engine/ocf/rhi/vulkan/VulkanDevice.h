@@ -32,9 +32,6 @@ class VulkanDevice : public Device {
 public:
     static const uint32_t MAX_FRAMES_IN_FLIGHT = 2;
 
-    static uint32_t findMemoryType(const VkMemoryRequirements& requirements,
-                                   VkMemoryPropertyFlags properties);
-
     VulkanDevice(const DeviceConfig& config, VulkanContext& context);
     ~VulkanDevice() override;
 
@@ -262,8 +259,6 @@ private:
     void destroyRenderTargetNow(RenderTargetHandle handle);
 
 private:
-    static VkPhysicalDeviceMemoryProperties s_memoryProperties;
-
     VulkanContext& m_context;
     HandleAllocatorVK m_handleAllocator;
 

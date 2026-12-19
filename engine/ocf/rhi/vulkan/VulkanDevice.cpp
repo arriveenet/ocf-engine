@@ -42,25 +42,6 @@ void buildExtensionChain(T& current, U& next, Rest&... rest)
 namespace ocf {
 namespace rhi {
 
-VkPhysicalDeviceMemoryProperties VulkanDevice::s_memoryProperties = {};
-
-uint32_t VulkanDevice::findMemoryType(const VkMemoryRequirements& requirements,
-                                      VkMemoryPropertyFlags properties)
-{
-    for (uint32_t i = 0; i < s_memoryProperties.memoryTypeCount; i++) {
-        const bool isTypeCompatible = (requirements.memoryTypeBits & (1 << i)) != 0;
-        const bool hasDesiredProperties =
-            (s_memoryProperties.memoryTypes[i].propertyFlags & properties) == properties;
-
-        if (isTypeCompatible && hasDesiredProperties) {
-            return i;
-        }
-    }
-
-    OCF_LOG_FATAL("Faild to find suitable memory type");
-    return 0;
-}
-
 VulkanDevice::VulkanDevice(const DeviceConfig& config, VulkanContext& context)
     : m_context(context)
     , m_handleAllocator("Handles", config.handlePoolSize)
@@ -102,9 +83,8 @@ bool VulkanDevice::initialize()
         return false;
     }
 
-    // Get memory properties and device properties
+    // Get device properties
     VkPhysicalDevice physicalDevice = m_context.getPhysicalDevice();
-    vkGetPhysicalDeviceMemoryProperties(physicalDevice, &s_memoryProperties);
     vkGetPhysicalDeviceProperties(physicalDevice, &m_deviceProperties);
 
     // Initialize Resource Uploader
@@ -246,7 +226,7 @@ TextureHandle VulkanDevice::createTexture(SamplerType target, uint8_t levels, Te
     const uint32_t mipLevels = levels;
 
     // Set the destination texture
-    tex->image = Texture2D::create(m_device, extent, vkFormat, mipLevels,
+    tex->image = Texture2D::create(m_device, m_allocator, extent, vkFormat, mipLevels,
                                    VulkanUtility::getImageUsageFlags(usage));
     tex->width = static_cast<uint16_t>(width);
     tex->height = static_cast<uint16_t>(height);
@@ -464,7 +444,7 @@ TextureHandle VulkanDevice::createDepthBuffer(uint32_t width, uint32_t height)
         .height = height,
     };
 
-    m_depthBuffer = DepthBuffer::create(m_device, extent, VK_FORMAT_D32_SFLOAT);
+    m_depthBuffer = DepthBuffer::create(m_device, m_allocator, extent, VK_FORMAT_D32_SFLOAT);
     tex->image = m_depthBuffer;
 
     m_depthBufferHandle = Handle<RHITexture>{handle.getId()};
@@ -1156,7 +1136,7 @@ VulkanResult VulkanDevice::recreateSwapchain()
     // The default render target reads the swapchain extent when it begins rendering, so only
     // the depth buffer is resized. The texture keeps its handle, which the renderer holds.
     if (m_depthBufferHandle) {
-        m_depthBuffer = DepthBuffer::create(m_device, m_swapchain->getExtent(),
+        m_depthBuffer = DepthBuffer::create(m_device, m_allocator, m_swapchain->getExtent(),
                                             VK_FORMAT_D32_SFLOAT);
         handle_cast<VulkanTexture*>(m_depthBufferHandle)->image = m_depthBuffer;
     }
