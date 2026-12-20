@@ -2,131 +2,71 @@
 #pragma once
 
 #include "ocf/rhi/vulkan/VulkanMemoryAllocator.h"
-#include "ocf/rhi/vulkan/resource/GpuResourceBase.h"
-
-#include "ocf/rhi/Device.h"
 
 #include <vulkan/vulkan.h>
 
-#include <memory>
+#include <cstdint>
 
 namespace ocf::rhi {
 
-class IBufferResource {
+/** Where the memory of a buffer lives and how the CPU accesses it */
+enum class VulkanMemoryUsage : uint8_t {
+    GpuOnly,  ///< Device local, written by transfers: vertex and index buffers
+    Upload,   ///< Written by the CPU and read by the GPU, persistently mapped: staging, uniforms
+    Readback, ///< Written by the GPU and read by the CPU, persistently mapped
+};
+
+struct VulkanBufferDesc {
+    VkDeviceSize size = 0;
+    VkBufferUsageFlags usage = 0;
+    VulkanMemoryUsage memoryUsage = VulkanMemoryUsage::GpuOnly;
+};
+
+/**
+ * A VkBuffer and its VMA allocation. Move-only, destroyed with its owner: the handle objects of
+ * the device (VulkanVertexBuffer, VulkanIndexBuffer, VulkanBufferObject) hold it by value.
+ */
+class VulkanBuffer {
 public:
-    virtual ~IBufferResource() = default;
+    VulkanBuffer() noexcept = default;
+    ~VulkanBuffer() { destroy(); }
 
-    virtual bool isHostAccessible() const = 0;
+    VulkanBuffer(const VulkanBuffer&) = delete;
+    VulkanBuffer& operator=(const VulkanBuffer&) = delete;
+    VulkanBuffer(VulkanBuffer&& rhs) noexcept;
+    VulkanBuffer& operator=(VulkanBuffer&& rhs) noexcept;
 
-    virtual void setAccessFlags(const VkAccessFlags flags) = 0;
-    virtual VkAccessFlags getAccessFlags() const = 0;
+    bool create(VmaAllocator allocator, const VulkanBufferDesc& desc);
+    void destroy() noexcept;
 
-    virtual VkBuffer getBuffer() const = 0;
-    virtual VkDeviceSize getBufferSize() const = 0;
+    bool isValid() const noexcept { return m_buffer != VK_NULL_HANDLE; }
 
-    virtual void* map() = 0;
-    virtual void unmap() = 0;
+    VkBuffer getBuffer() const noexcept { return m_buffer; }
+    VkDeviceSize getSize() const noexcept { return m_size; }
 
-    virtual VkDescriptorBufferInfo getDescriptorInfo() const = 0;
-};
+    /** The CPU can write the memory directly: Upload and Readback buffers */
+    bool isHostVisible() const noexcept { return m_mappedData != nullptr; }
+    void* getMappedData() const noexcept { return m_mappedData; }
 
-template<typename T>
-class BufferResource : public GpuResourceBase<T>, public IBufferResource {
-public:
-    BufferResource(const BufferResource&) = delete;
-    BufferResource& operator=(const BufferResource&) = delete;
+    /**
+     * Copies data into a host-visible buffer and flushes it when the memory is not coherent.
+     * Fails for GpuOnly buffers (use the resource uploader) and out-of-range writes.
+     */
+    bool write(const void* data, VkDeviceSize size, VkDeviceSize offset = 0);
 
-    explicit BufferResource(VmaAllocator allocator)
-        : m_allocator{allocator} {}
-    virtual ~BufferResource() { cleanup(); }
-    virtual void cleanup();
+    VkDescriptorBufferInfo getDescriptorInfo() const noexcept;
 
-    bool isHostAccessible() const override
-    {
-        return (m_memProps & VK_MEMORY_PROPERTY_HOST_VISIBLE_BIT) != 0;
-    }
-
-    void setAccessFlags(const VkAccessFlags flags) override { m_accessFlags = flags; }
-    VkAccessFlags getAccessFlags() const { return m_accessFlags; }
-
-    VkBuffer getBuffer() const override { return m_buffer; }
-    VkDeviceSize getBufferSize() const override { return m_size; }
-
-    /** Host-visible buffers stay mapped for their whole lifetime: returns nullptr otherwise */
-    void* map() override;
-    void unmap() override;
-
-    VkDescriptorBufferInfo getDescriptorInfo() const override;
-
-protected:
-    BufferResource() = default;
-
-    bool createBuffer(const VkBufferCreateInfo& createInfo, VkMemoryPropertyFlags memProps);
-
-    VmaAllocator m_allocator = nullptr;
-    VkBuffer m_buffer{};
-    VmaAllocation m_allocation = nullptr;
-    void* m_mappedData = nullptr;
-    VkDeviceSize m_size{};
-    VkMemoryPropertyFlags m_memProps{};
-    VkAccessFlags m_accessFlags = VK_ACCESS_NONE;
-};
-
-struct VulkanVertexBuffer : public RHIVertexBuffer, BufferResource<VulkanVertexBuffer> {
-    Handle<RHIVertexBufferInfo> vbih;
-
-    explicit VulkanVertexBuffer(VmaAllocator allocator, Handle<RHIVertexBufferInfo> vbih);
-    ~VulkanVertexBuffer() override = default;
-
-    bool initialize(VkDeviceSize size, VkMemoryPropertyFlags memProps);
-
-};
-
-struct VulkanIndexBuffer : public RHIIndexBuffer, BufferResource<VulkanIndexBuffer> {
-    explicit VulkanIndexBuffer(VmaAllocator allocator);
-    ~VulkanIndexBuffer() override = default;
-
-    bool initialize(VkDeviceSize size, VkMemoryPropertyFlags memProps);
-};
-
-class StagingBuffer : public BufferResource<StagingBuffer> {
-    friend class GpuResourceBase<StagingBuffer>;
+    /** The access of the last write, used as the source of the next barrier */
+    void setAccessFlags(VkAccessFlags flags) noexcept { m_accessFlags = flags; }
+    VkAccessFlags getAccessFlags() const noexcept { return m_accessFlags; }
 
 private:
-    StagingBuffer();
-
-public:
-    virtual ~StagingBuffer() = default;
-
-    bool initialize(VmaAllocator allocator, VkDeviceSize size);
-
-    static std::shared_ptr<StagingBuffer> create(VmaAllocator allocator, VkDeviceSize size) {
-        auto buffer = GpuResourceBase::create();
-        if (!buffer->initialize(allocator, size)) {
-            return nullptr;
-        }
-        return buffer;
-    }
-};
-
-class UniformBuffer : public BufferResource<UniformBuffer> {
-    friend class GpuResourceBase<UniformBuffer>;
-
-public:
-    UniformBuffer() = default;
-    virtual ~UniformBuffer() = default;
-
-    bool initialize(VmaAllocator allocator, VkDeviceSize size);
-
-    static std::shared_ptr<UniformBuffer> create(VmaAllocator allocator, VkDeviceSize size)
-    {
-        auto buffer = GpuResourceBase::create();
-        if (!buffer->initialize(allocator, size)) {
-            return nullptr;
-        }
-        return buffer;
-    }
-
+    VmaAllocator m_allocator = nullptr;
+    VmaAllocation m_allocation = nullptr;
+    VkBuffer m_buffer = VK_NULL_HANDLE;
+    void* m_mappedData = nullptr;
+    VkDeviceSize m_size = 0;
+    VkAccessFlags m_accessFlags = VK_ACCESS_NONE;
 };
 
 } // namespace ocf::rhi

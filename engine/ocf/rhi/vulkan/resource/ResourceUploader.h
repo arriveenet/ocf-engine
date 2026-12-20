@@ -10,7 +10,7 @@
 namespace ocf::rhi {
 
 struct TextureUploadRequest {
-    std::shared_ptr<StagingBuffer> staging;
+    VulkanBuffer staging; ///< Moved into the uploader, which keeps it until the copy is done
     std::vector<VkBufferImageCopy> copyRegions;
 
     VkAccessFlags nextAccessFlags;
@@ -26,8 +26,13 @@ public:
     bool initialize(VulkanDevice& device);
     void cleanup();
     
-    bool uploadBuffer(IBufferResource* target, const void* pData, size_t size,
-                      VkAccessFlags nextAccessMask);
+    /**
+     * Writes size bytes at offset in the target. Host-visible buffers are written directly;
+     * the others are copied through a staging buffer by the next submitAndWait().
+     * The target must stay alive until then.
+     */
+    bool uploadBuffer(VulkanBuffer& target, const void* pData, VkDeviceSize size,
+                      VkDeviceSize offset, VkAccessFlags nextAccessMask);
 
     bool uploadImage(std::shared_ptr<IImageResource> target, TextureUploadRequest& request);
 
@@ -35,13 +40,15 @@ public:
 
 private:
     struct PendingTransfer {
-        std::shared_ptr<StagingBuffer> stagingBuffer;
-        IBufferResource* destinationBuffer;
-        VkAccessFlags dstAccessMask;
+        VulkanBuffer stagingBuffer;
+        VulkanBuffer* destinationBuffer = nullptr;
+        VkDeviceSize dstOffset = 0;
+        VkDeviceSize size = 0;
+        VkAccessFlags dstAccessMask = VK_ACCESS_NONE;
     };
 
     struct PendingImageTransfer {
-        std::shared_ptr<StagingBuffer> stagingBuffer;
+        VulkanBuffer stagingBuffer;
         std::shared_ptr<IImageResource> destinationTexture;
         std::vector<VkBufferImageCopy> copyRegions;
         VkAccessFlags dstAccessMask;

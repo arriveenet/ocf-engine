@@ -266,7 +266,7 @@ void VulkanCommandBuffer::bindVertexBuffers(uint32_t firstBinding, uint32_t bind
                                             VertexBufferHandle vbh)
 {
     VulkanVertexBuffer* vb = m_device.handle_cast<VulkanVertexBuffer*>(vbh);
-    VkBuffer buffer = vb->getBuffer();
+    VkBuffer buffer = vb->buffer.getBuffer();
     VkDeviceSize offsets[] = {0};
     vkCmdBindVertexBuffers(m_commandBuffer, firstBinding, bindingCount, &buffer, offsets);
 }
@@ -274,7 +274,7 @@ void VulkanCommandBuffer::bindVertexBuffers(uint32_t firstBinding, uint32_t bind
 void VulkanCommandBuffer::bindIndexBuffer(IndexBufferHandle ibh, uint32_t offset)
 {
     VulkanIndexBuffer* ib = m_device.handle_cast<VulkanIndexBuffer*>(ibh);
-    VkBuffer buffer = ib->getBuffer();
+    VkBuffer buffer = ib->buffer.getBuffer();
     VkIndexType indexType = (ib->elementSize == 4) ? VK_INDEX_TYPE_UINT32 : VK_INDEX_TYPE_UINT16;
     vkCmdBindIndexBuffer(m_commandBuffer, buffer, 0, indexType);
 }

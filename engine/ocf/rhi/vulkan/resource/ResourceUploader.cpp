@@ -3,6 +3,8 @@
 
 #include "ocf/rhi/vulkan/VulkanCommandBuffer.h"
 
+#include "ocf/core/Logger.h"
+
 #include <string.h>
 
 namespace ocf::rhi {
@@ -23,30 +25,38 @@ void ResourceUploader::cleanup()
     m_transferFence = VK_NULL_HANDLE;
 }
 
-bool ResourceUploader::uploadBuffer(IBufferResource* target, const void* pData, size_t size,
-                                          VkAccessFlags nextAccessMask)
+bool ResourceUploader::uploadBuffer(VulkanBuffer& target, const void* pData, VkDeviceSize size,
+                                    VkDeviceSize offset, VkAccessFlags nextAccessMask)
 {
-    if (target->isHostAccessible()) {
-        if (void* p = target->map(); p != nullptr) {
-            memcpy(p, pData, size);
-            target->unmap();
-            return true;
-        }
+    if (size == 0) {
+        return true;
+    }
+    if (offset > target.getSize() || size > target.getSize() - offset) {
+        OCF_LOG_ERROR("Buffer upload out of range (offset {}, size {}, buffer size {})", offset,
+                      size, target.getSize());
         return false;
     }
 
-    auto stagingBuffer = StagingBuffer::create(m_vulkanDevice->getAllocator(), size);
-    if (!stagingBuffer) {
+    if (target.isHostVisible()) {
+        return target.write(pData, size, offset);
+    }
+
+    VulkanBuffer stagingBuffer;
+    const VulkanBufferDesc desc{
+        .size = size,
+        .usage = VK_BUFFER_USAGE_TRANSFER_SRC_BIT,
+        .memoryUsage = VulkanMemoryUsage::Upload,
+    };
+    if (!stagingBuffer.create(m_vulkanDevice->getAllocator(), desc) ||
+        !stagingBuffer.write(pData, size)) {
         return false;
     }
 
-    void* mapped = stagingBuffer->map();
-    memcpy(mapped, pData, size);
-    stagingBuffer->unmap();
-
-    m_transferEntries.emplace_back(PendingTransfer{.stagingBuffer = std::move(stagingBuffer),
-                                                   .destinationBuffer = target,
-                                                   .dstAccessMask = nextAccessMask});
+    m_transferEntries.push_back(PendingTransfer{.stagingBuffer = std::move(stagingBuffer),
+                                                .destinationBuffer = &target,
+                                                .dstOffset = offset,
+                                                .size = size,
+                                                .dstAccessMask = nextAccessMask});
     return true;
 }
 
@@ -55,7 +65,7 @@ bool ResourceUploader::uploadImage(std::shared_ptr<IImageResource> target,
 {
     auto& entry = m_transferImageEntries.emplace_back();
     entry.destinationTexture = target;
-    entry.stagingBuffer = request.staging;
+    entry.stagingBuffer = std::move(request.staging);
     entry.copyRegions = request.copyRegions;
     entry.dstAccessMask = request.nextAccessFlags;
     entry.dstImageLayout = request.nextLayout;
@@ -73,34 +83,30 @@ void ResourceUploader::submitAndWait()
     commandBuffer->begin(VK_COMMAND_BUFFER_USAGE_ONE_TIME_SUBMIT_BIT);
 
     for (auto& entry : m_transferEntries) {
-        IBufferResource* dst = entry.destinationBuffer;
-        auto& src = entry.stagingBuffer;
-
-        VkBufferCopy copyResion{
+        const VkBufferCopy copyRegion{
             .srcOffset = 0,
-            .dstOffset = 0,
-            .size = dst->getBufferSize(),
+            .dstOffset = entry.dstOffset,
+            .size = entry.size,
         };
 
-        vkCmdCopyBuffer(*commandBuffer, src->getBuffer(), dst->getBuffer(), 1, &copyResion);
+        vkCmdCopyBuffer(*commandBuffer, entry.stagingBuffer.getBuffer(),
+                        entry.destinationBuffer->getBuffer(), 1, &copyRegion);
     }
 
     std::vector<VkBufferMemoryBarrier2> barriers;
     for (auto& entry : m_transferEntries) {
-        IBufferResource* dst = entry.destinationBuffer;
-        auto dstAccessMask = dst->getAccessFlags();
 
         VkBufferMemoryBarrier2 barrier{
             .sType = VK_STRUCTURE_TYPE_BUFFER_MEMORY_BARRIER_2,
             .srcStageMask = VK_PIPELINE_STAGE_2_TRANSFER_BIT,
             .srcAccessMask = VK_ACCESS_2_TRANSFER_WRITE_BIT,
             .dstStageMask = VK_PIPELINE_STAGE_2_ALL_COMMANDS_BIT,
-            .dstAccessMask = dstAccessMask,
+            .dstAccessMask = entry.dstAccessMask,
             .srcQueueFamilyIndex = VK_QUEUE_FAMILY_IGNORED,
             .dstQueueFamilyIndex = VK_QUEUE_FAMILY_IGNORED,
-            .buffer = dst->getBuffer(),
-            .offset = 0,
-            .size = dst->getBufferSize()
+            .buffer = entry.destinationBuffer->getBuffer(),
+            .offset = entry.dstOffset,
+            .size = entry.size,
         };
         barriers.push_back(barrier);
     }
@@ -153,7 +159,7 @@ void ResourceUploader::submitAndWait()
         vkCmdPipelineBarrier2(*commandBuffer, &dependencyInfo);
 
         // Transfer and write the image
-        vkCmdCopyBufferToImage(*commandBuffer, src->getBuffer(), dst->getImage(),
+        vkCmdCopyBufferToImage(*commandBuffer, src.getBuffer(), dst->getImage(),
                                VK_IMAGE_LAYOUT_TRANSFER_DST_OPTIMAL,
                                uint32_t(entry.copyRegions.size()), entry.copyRegions.data());
 

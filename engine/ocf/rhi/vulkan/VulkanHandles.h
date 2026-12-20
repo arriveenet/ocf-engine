@@ -23,8 +23,24 @@ struct VulkanVertexBufferInfo : public RHIVertexBufferInfo {
     }
 };
 
+struct VulkanVertexBuffer : public RHIVertexBuffer {
+    Handle<RHIVertexBufferInfo> vbih;
+    VulkanBuffer buffer;
+
+    explicit VulkanVertexBuffer(Handle<RHIVertexBufferInfo> vbih) noexcept
+        : vbih(vbih)
+    {
+    }
+};
+
+struct VulkanIndexBuffer : public RHIIndexBuffer {
+    VulkanBuffer buffer;
+
+    VulkanIndexBuffer() noexcept = default;
+};
+
 struct VulkanBufferObject : public RHIBufferObject {
-    std::shared_ptr<IBufferResource> buffer;
+    VulkanBuffer buffer;
 
     VulkanBufferObject() noexcept = default;
 };

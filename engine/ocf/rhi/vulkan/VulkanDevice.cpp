@@ -167,13 +167,20 @@ VertexBufferInfoHandle VulkanDevice::createVertexBufferInfo(uint8_t attributeCou
 VertexBufferHandle VulkanDevice::createVertexBuffer(uint32_t bufferSize, BufferUsage usage,
                                                     VertexBufferInfoHandle vbih)
 {
-    Handle<VulkanVertexBuffer> handle = initHandle<VulkanVertexBuffer>(m_allocator, vbih);
+    Handle<VulkanVertexBuffer> handle = initHandle<VulkanVertexBuffer>(vbih);
     VulkanVertexBuffer* vb = handle_cast<VulkanVertexBuffer*>(handle);
 
-    if (!vb->initialize(bufferSize, VK_MEMORY_PROPERTY_DEVICE_LOCAL_BIT)) {
+    const VulkanBufferDesc desc{
+        .size = bufferSize,
+        .usage = VK_BUFFER_USAGE_VERTEX_BUFFER_BIT | VK_BUFFER_USAGE_TRANSFER_DST_BIT,
+        .memoryUsage = VulkanMemoryUsage::GpuOnly,
+    };
+    if (!vb->buffer.create(m_allocator, desc)) {
         OCF_LOG_ERROR("Failed to create vertex buffer");
-        return Handle<VertexBufferHandle>{HandleBase::nullid};
+        destruct(handle, vb);
+        return Handle<VertexBufferHandle>{};
     }
+    vb->buffer.setAccessFlags(VK_ACCESS_VERTEX_ATTRIBUTE_READ_BIT);
 
     return Handle<VertexBufferHandle>{handle.getId()};
 }
@@ -181,7 +188,7 @@ VertexBufferHandle VulkanDevice::createVertexBuffer(uint32_t bufferSize, BufferU
 IndexBufferHandle VulkanDevice::createIndexBuffer(ElementType elementType, uint32_t indexCount,
                                                   BufferUsage usage)
 {
-    Handle<VulkanIndexBuffer> handle = initHandle<VulkanIndexBuffer>(m_allocator);
+    Handle<VulkanIndexBuffer> handle = initHandle<VulkanIndexBuffer>();
     VulkanIndexBuffer* ib = handle_cast<VulkanIndexBuffer*>(handle);
 
     const uint8_t elementSize = static_cast<uint8_t>(getElementTypeSize(elementType));
@@ -190,10 +197,17 @@ IndexBufferHandle VulkanDevice::createIndexBuffer(ElementType elementType, uint3
     ib->count = indexCount;
     ib->elementSize = elementSize;
 
-    if (!ib->initialize(size, VK_MEMORY_PROPERTY_DEVICE_LOCAL_BIT)) {
+    const VulkanBufferDesc desc{
+        .size = size,
+        .usage = VK_BUFFER_USAGE_INDEX_BUFFER_BIT | VK_BUFFER_USAGE_TRANSFER_DST_BIT,
+        .memoryUsage = VulkanMemoryUsage::GpuOnly,
+    };
+    if (!ib->buffer.create(m_allocator, desc)) {
         OCF_LOG_ERROR("Failed to create index buffer");
-        return Handle<IndexBufferHandle>{HandleBase::nullid};
+        destruct(handle, ib);
+        return Handle<IndexBufferHandle>{};
     }
+    ib->buffer.setAccessFlags(VK_ACCESS_INDEX_READ_BIT);
 
     return Handle<IndexBufferHandle>{handle.getId()};
 }
@@ -204,7 +218,18 @@ BufferObjectHandle VulkanDevice::createBufferObject(BufferType type, uint32_t by
     VulkanBufferObject* bo = handle_cast<VulkanBufferObject*>(handle);
 
     if (type == BufferType::Uniform) {
-        bo->buffer = UniformBuffer::create(m_allocator, byteCount);
+        // Written by the CPU every frame and read by the shaders
+        const VulkanBufferDesc desc{
+            .size = byteCount,
+            .usage = VK_BUFFER_USAGE_UNIFORM_BUFFER_BIT,
+            .memoryUsage = VulkanMemoryUsage::Upload,
+        };
+        if (!bo->buffer.create(m_allocator, desc)) {
+            OCF_LOG_ERROR("Failed to create uniform buffer");
+            destruct(handle, bo);
+            return Handle<BufferObjectHandle>{};
+        }
+        bo->buffer.setAccessFlags(VK_ACCESS_UNIFORM_READ_BIT);
     }
 
     return Handle<BufferObjectHandle>{handle.getId()};
@@ -644,7 +669,10 @@ void VulkanDevice::updateBufferData(VertexBufferHandle handle, const void* data,
     }
 
     VulkanVertexBuffer* vb = handle_cast<VulkanVertexBuffer*>(handle);
-    m_resourceUploader->uploadBuffer(vb, data, size, VK_ACCESS_VERTEX_ATTRIBUTE_READ_BIT);
+    if (!m_resourceUploader->uploadBuffer(vb->buffer, data, size, offset,
+                                          VK_ACCESS_VERTEX_ATTRIBUTE_READ_BIT)) {
+        OCF_LOG_ERROR("Failed to update vertex buffer");
+    }
 }
 
 void VulkanDevice::updateIndexBufferData(IndexBufferHandle handle, const void* data, size_t size,
@@ -655,7 +683,10 @@ void VulkanDevice::updateIndexBufferData(IndexBufferHandle handle, const void* d
     }
 
     VulkanIndexBuffer* ib = handle_cast<VulkanIndexBuffer*>(handle);
-    m_resourceUploader->uploadBuffer(ib, data, size, VK_ACCESS_INDEX_READ_BIT);
+    if (!m_resourceUploader->uploadBuffer(ib->buffer, data, size, offset,
+                                          VK_ACCESS_INDEX_READ_BIT)) {
+        OCF_LOG_ERROR("Failed to update index buffer");
+    }
 }
 
 void VulkanDevice::updateBufferObject(BufferObjectHandle handle, const void* data, size_t size,
@@ -666,9 +697,8 @@ void VulkanDevice::updateBufferObject(BufferObjectHandle handle, const void* dat
     }
 
     VulkanBufferObject* bufferObject = handle_cast<VulkanBufferObject*>(handle);
-    if(void* p = bufferObject->buffer->map(); p != nullptr) {
-        memcpy(p, data, size);
-        bufferObject->buffer->unmap();
+    if (!bufferObject->buffer.write(data, size, offset)) {
+        OCF_LOG_ERROR("Failed to update buffer object");
     }
 }
 
@@ -683,9 +713,9 @@ void VulkanDevice::updateDescriptorSet(DescriptorSetHandle handle, BufferObjectH
     VulkanBufferObject* bufferObject = handle_cast<VulkanBufferObject*>(buffer);
 
     VkDescriptorBufferInfo bufferInfo{
-        .buffer = bufferObject->buffer->getBuffer(),
+        .buffer = bufferObject->buffer.getBuffer(),
         .offset = 0,
-        .range = bufferObject->buffer->getBufferSize(),
+        .range = bufferObject->buffer.getSize(),
     };
 
     std::vector<VkWriteDescriptorSet> writes{
@@ -757,14 +787,24 @@ void VulkanDevice::updateTextureImage(TextureHandle handle, uint8_t level, uint3
     };
 
     // Create staging buffer
-    auto staging = StagingBuffer::create(m_allocator, data.size);
-    memcpy(staging->map(), data.getBuffer(), data.size);
-    staging->unmap();
+    VulkanBuffer staging;
+    const VulkanBufferDesc stagingDesc{
+        .size = data.size,
+        .usage = VK_BUFFER_USAGE_TRANSFER_SRC_BIT,
+        .memoryUsage = VulkanMemoryUsage::Upload,
+    };
+    const bool staged = staging.create(m_allocator, stagingDesc) &&
+                        staging.write(data.getBuffer(), data.size);
 
-    // Call PixelBuffer callback
+    // Call PixelBuffer callback: the pixels have been copied, or are dropped on failure
     if (data.hasCallback()) {
         auto callback = data.getCallback();
         callback(data.buffer, data.size, data.getUser());
+    }
+
+    if (!staged) {
+        OCF_LOG_ERROR("Failed to create staging buffer for texture");
+        return;
     }
 
     // Set transfer region
@@ -783,7 +823,7 @@ void VulkanDevice::updateTextureImage(TextureHandle handle, uint8_t level, uint3
         .imageExtent = extent
     };
 
-    TextureUploadRequest request{.staging = staging,
+    TextureUploadRequest request{.staging = std::move(staging),
                                  .copyRegions = {region},
                                  .nextAccessFlags = VK_ACCESS_SHADER_READ_BIT,
                                  .nextLayout = VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL,
