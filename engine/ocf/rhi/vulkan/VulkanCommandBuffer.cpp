@@ -6,7 +6,7 @@
 #include "ocf/rhi/vulkan/VulkanHandles.h"
 #include "ocf/rhi/vulkan/VulkanSwapchain.h"
 #include "ocf/rhi/vulkan/VulkanUtility.h"
-#include "ocf/rhi/vulkan/resource/ImageResource.h"
+#include "ocf/rhi/vulkan/VulkanImage.h"
 
 namespace {
 
@@ -139,7 +139,7 @@ void VulkanCommandBuffer::beginRendering(RenderTargetHandle rth, const Rendering
 
         // An attachment is undefined until a pass has drawn it, so it is cleared rather than loaded
         if (target->color) {
-            IImageResource& image = *target->color;
+            VulkanImage& image = *target->color;
             clearColor = clearColor || image.getLayout() == VK_IMAGE_LAYOUT_UNDEFINED;
             transitionAttachment(image, VK_IMAGE_LAYOUT_COLOR_ATTACHMENT_OPTIMAL,
                                  VK_PIPELINE_STAGE_2_COLOR_ATTACHMENT_OUTPUT_BIT,
@@ -150,7 +150,7 @@ void VulkanCommandBuffer::beginRendering(RenderTargetHandle rth, const Rendering
         }
 
         if (target->depth && info.useDepthBuffer) {
-            IImageResource& image = *target->depth;
+            VulkanImage& image = *target->depth;
             clearDepth = clearDepth || image.getLayout() == VK_IMAGE_LAYOUT_UNDEFINED;
             transitionAttachment(image, VK_IMAGE_LAYOUT_DEPTH_ATTACHMENT_OPTIMAL,
                                  VK_PIPELINE_STAGE_2_EARLY_FRAGMENT_TESTS_BIT |
@@ -331,7 +331,7 @@ void VulkanCommandBuffer::transitionSwapchainImage(ResourceState oldState,
     vkCmdPipelineBarrier2(m_commandBuffer, &dependencyInfo);
 }
 
-void VulkanCommandBuffer::transitionImage(const IImageResource& image, ResourceState oldState,
+void VulkanCommandBuffer::transitionImage(const VulkanImage& image, ResourceState oldState,
                                           ResourceState newState)
 {
     const auto src = VulkanUtility::getResourceState(oldState);
@@ -357,7 +357,7 @@ void VulkanCommandBuffer::transitionImage(const IImageResource& image, ResourceS
     vkCmdPipelineBarrier2(m_commandBuffer, &dependencyInfo);
 }
 
-void VulkanCommandBuffer::transitionAttachment(IImageResource& image, VkImageLayout newLayout,
+void VulkanCommandBuffer::transitionAttachment(VulkanImage& image, VkImageLayout newLayout,
                                                VkPipelineStageFlags2 dstStage,
                                                VkAccessFlags2 dstAccess)
 {

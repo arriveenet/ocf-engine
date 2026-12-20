@@ -9,7 +9,7 @@
 namespace ocf::rhi {
 
 class VulkanDevice;
-class IImageResource;
+class VulkanImage;
 struct VulkanRenderTarget;
 
 class VulkanCommandBuffer : public CommandBuffer {
@@ -52,7 +52,7 @@ public:
     void transitionSwapchainImage(ResourceState oldState, ResourceState newState);
 
     /** Moves an image between the states of a frame, without tracking its layout */
-    void transitionImage(const IImageResource& image, ResourceState oldState,
+    void transitionImage(const VulkanImage& image, ResourceState oldState,
                          ResourceState newState);
 
     VkCommandBuffer getHandle() const noexcept { return m_commandBuffer; }
@@ -62,7 +62,7 @@ public:
 
 private:
     /** Moves an attachment of an offscreen render target from its tracked layout to newLayout */
-    void transitionAttachment(IImageResource& image, VkImageLayout newLayout,
+    void transitionAttachment(VulkanImage& image, VkImageLayout newLayout,
                               VkPipelineStageFlags2 dstStage, VkAccessFlags2 dstAccess);
 
     VulkanDevice& m_device;

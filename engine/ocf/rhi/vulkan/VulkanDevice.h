@@ -23,7 +23,7 @@ class VulkanCommandBuffer;
 class VulkanContext;
 class VulkanSwapchain;
 class ResourceUploader;
-class DepthBuffer;
+class VulkanImage;
 
 class VulkanDevice : public Device {
     friend class VulkanCommandBuffer;
@@ -129,13 +129,16 @@ public:
 
     VmaAllocator getAllocator() const noexcept { return m_allocator; }
 
+    /** The depth attachment of the default render target, recreated with the swapchain */
+    std::shared_ptr<VulkanImage> createDepthImage(VkExtent2D extent) const;
+
     VulkanContext& getContext() const noexcept { return m_context; }
 
     VkCommandPool getCommandPool() const noexcept { return m_commandPool; }
 
     VkQueue getGraphicsQueue() const noexcept { return m_graphicsQueue; }
 
-    std::shared_ptr<DepthBuffer> getDepthBuffer() const noexcept { return m_depthBuffer; }
+    std::shared_ptr<VulkanImage> getDepthBuffer() const noexcept { return m_depthBuffer; }
 
     VulkanSwapchain* getSwapchain() const noexcept { return m_swapchain; }
 
@@ -277,7 +280,7 @@ private:
     std::deque<PendingDeletion> m_deletionQueue;
 
     std::unique_ptr<ResourceUploader> m_resourceUploader;
-    std::shared_ptr<DepthBuffer> m_depthBuffer;
+    std::shared_ptr<VulkanImage> m_depthBuffer;
     TextureHandle m_depthBufferHandle;
     std::unique_ptr<SamplerCache> m_samplerCache;
     std::unique_ptr<VulkanPipelineCache> m_pipelineCache;

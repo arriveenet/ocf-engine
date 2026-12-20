@@ -6,7 +6,7 @@
 
 #include "ocf/rhi/vulkan/VulkanBuffer.h"
 #include "ocf/rhi/vulkan/VulkanPipelineCache.h"
-#include "ocf/rhi/vulkan/resource/ImageResource.h"
+#include "ocf/rhi/vulkan/VulkanImage.h"
 
 #include <memory>
 
@@ -60,7 +60,7 @@ struct VulkanDescriptorSet : public RHIDescriptorSet {
 };
 
 struct VulkanTexture : public RHITexture {
-    std::shared_ptr<IImageResource> image;
+    std::shared_ptr<VulkanImage> image;
     TextureUsage usage = TextureUsage::Default;
 };
 
@@ -124,8 +124,8 @@ struct VulkanPipeline : public RHIPipeline {
 struct VulkanRenderTarget : public RHIRenderTarget {
     /** Draws into the current swapchain image and the depth buffer of the device */
     bool isDefault = false;
-    std::shared_ptr<IImageResource> color;
-    std::shared_ptr<IImageResource> depth;
+    std::shared_ptr<VulkanImage> color;
+    std::shared_ptr<VulkanImage> depth;
     bool colorSampleable = false; ///< The color image becomes shader readable after a pass
     bool depthSampleable = false; ///< The depth image becomes shader readable after a pass
 

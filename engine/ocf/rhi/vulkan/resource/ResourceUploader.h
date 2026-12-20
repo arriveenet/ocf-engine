@@ -34,7 +34,7 @@ public:
     bool uploadBuffer(VulkanBuffer& target, const void* pData, VkDeviceSize size,
                       VkDeviceSize offset, VkAccessFlags nextAccessMask);
 
-    bool uploadImage(std::shared_ptr<IImageResource> target, TextureUploadRequest& request);
+    bool uploadImage(std::shared_ptr<VulkanImage> target, TextureUploadRequest& request);
 
     void submitAndWait();
 
@@ -49,7 +49,7 @@ private:
 
     struct PendingImageTransfer {
         VulkanBuffer stagingBuffer;
-        std::shared_ptr<IImageResource> destinationTexture;
+        std::shared_ptr<VulkanImage> destinationTexture;
         std::vector<VkBufferImageCopy> copyRegions;
         VkAccessFlags dstAccessMask;
         VkImageLayout dstImageLayout;

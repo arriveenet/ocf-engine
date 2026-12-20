@@ -60,7 +60,7 @@ bool ResourceUploader::uploadBuffer(VulkanBuffer& target, const void* pData, VkD
     return true;
 }
 
-bool ResourceUploader::uploadImage(std::shared_ptr<IImageResource> target,
+bool ResourceUploader::uploadImage(std::shared_ptr<VulkanImage> target,
                                    TextureUploadRequest& request)
 {
     auto& entry = m_transferImageEntries.emplace_back();
@@ -180,7 +180,7 @@ void ResourceUploader::submitAndWait()
         vkCmdPipelineBarrier2(*commandBuffer, &dependencyInfo);
 
         dst->setLayout(entry.dstImageLayout);
-        dst->setAccessFlag(entry.dstAccessMask);
+        dst->setAccessFlags(entry.dstAccessMask);
     }
 
     commandBuffer->end();

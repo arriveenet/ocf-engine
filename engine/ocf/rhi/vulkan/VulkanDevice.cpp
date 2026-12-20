@@ -5,7 +5,7 @@
 #include "ocf/rhi/vulkan/VulkanHandles.h"
 #include "ocf/rhi/vulkan/VulkanUtility.h"
 #include "ocf/rhi/vulkan/resource/ResourceUploader.h"
-#include "ocf/rhi/vulkan/resource/ImageResource.h"
+#include "ocf/rhi/vulkan/VulkanImage.h"
 #include "ocf/rhi/vulkan/VulkanBuffer.h"
 #include "ocf/rhi/vulkan/VulkanCommandBuffer.h"
 #include "ocf/rhi/vulkan/VulkanContext.h"
@@ -108,7 +108,7 @@ void VulkanDevice::terminate()
     vkDeviceWaitIdle(m_device);
 
     if (m_depthBuffer) {
-        m_depthBuffer->cleanup();
+        m_depthBuffer->destroy();
         m_depthBuffer.reset();
     }
 
@@ -251,8 +251,16 @@ TextureHandle VulkanDevice::createTexture(SamplerType target, uint8_t levels, Te
     const uint32_t mipLevels = levels;
 
     // Set the destination texture
-    tex->image = Texture2D::create(m_device, m_allocator, extent, vkFormat, mipLevels,
-                                   VulkanUtility::getImageUsageFlags(usage));
+    tex->image = VulkanImage::create(m_device, m_allocator,
+                                     VulkanImageDesc{
+                                         .extent = extent,
+                                         .format = vkFormat,
+                                         .mipLevels = mipLevels,
+                                         .usage = VulkanUtility::getImageUsageFlags(usage),
+                                     });
+    if (!tex->image) {
+        OCF_LOG_ERROR("Failed to create texture ({}x{})", width, height);
+    }
     tex->width = static_cast<uint16_t>(width);
     tex->height = static_cast<uint16_t>(height);
     tex->usage = usage;
@@ -459,6 +467,21 @@ SwapchainHandle VulkanDevice::createSwapchain(Window* window, uint32_t width, ui
     return Handle<RHISwapchain>{handle.getId()};
 }
 
+std::shared_ptr<VulkanImage> VulkanDevice::createDepthImage(VkExtent2D extent) const
+{
+    auto image = VulkanImage::create(m_device, m_allocator,
+                                     VulkanImageDesc{
+                                         .extent = extent,
+                                         .format = VK_FORMAT_D32_SFLOAT,
+                                         .mipLevels = 1,
+                                         .usage = VK_IMAGE_USAGE_DEPTH_STENCIL_ATTACHMENT_BIT,
+                                     });
+    if (!image) {
+        OCF_LOG_ERROR("Failed to create depth buffer ({}x{})", extent.width, extent.height);
+    }
+    return image;
+}
+
 TextureHandle VulkanDevice::createDepthBuffer(uint32_t width, uint32_t height)
 {
     Handle<VulkanTexture> handle = initHandle<VulkanTexture>();
@@ -469,7 +492,7 @@ TextureHandle VulkanDevice::createDepthBuffer(uint32_t width, uint32_t height)
         .height = height,
     };
 
-    m_depthBuffer = DepthBuffer::create(m_device, m_allocator, extent, VK_FORMAT_D32_SFLOAT);
+    m_depthBuffer = createDepthImage(extent);
     tex->image = m_depthBuffer;
 
     m_depthBufferHandle = Handle<RHITexture>{handle.getId()};
@@ -1176,8 +1199,7 @@ VulkanResult VulkanDevice::recreateSwapchain()
     // The default render target reads the swapchain extent when it begins rendering, so only
     // the depth buffer is resized. The texture keeps its handle, which the renderer holds.
     if (m_depthBufferHandle) {
-        m_depthBuffer = DepthBuffer::create(m_device, m_allocator, m_swapchain->getExtent(),
-                                            VK_FORMAT_D32_SFLOAT);
+        m_depthBuffer = createDepthImage(m_swapchain->getExtent());
         handle_cast<VulkanTexture*>(m_depthBufferHandle)->image = m_depthBuffer;
     }
 
