@@ -32,6 +32,7 @@ Renderer::Renderer(Engine& engine, rhi::Device* device)
 Renderer::~Renderer()
 {
     m_device->destroyRenderTarget(m_defaultRenderTarget);
+    m_device->destroyTexture(m_depthTexture);
 
     m_material->terminate(m_engine);
     delete m_material;
