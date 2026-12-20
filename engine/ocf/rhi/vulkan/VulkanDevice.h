@@ -129,8 +129,11 @@ public:
 
     VmaAllocator getAllocator() const noexcept { return m_allocator; }
 
-    /** The depth attachment of the default render target, recreated with the swapchain */
-    std::shared_ptr<VulkanImage> createDepthImage(VkExtent2D extent) const;
+    /**
+     * Releases a reference taken with VulkanResource::acquire(), or the one of the handle.
+     * The resource is destroyed with its last reference.
+     */
+    void releaseResource(VulkanResource* resource);
 
     VulkanContext& getContext() const noexcept { return m_context; }
 
@@ -138,7 +141,8 @@ public:
 
     VkQueue getGraphicsQueue() const noexcept { return m_graphicsQueue; }
 
-    std::shared_ptr<VulkanImage> getDepthBuffer() const noexcept { return m_depthBuffer; }
+    /** The depth attachment of the default render target, or nullptr before createDepthBuffer() */
+    VulkanImage* getDepthBuffer();
 
     VulkanSwapchain* getSwapchain() const noexcept { return m_swapchain; }
 
@@ -149,27 +153,20 @@ private:
         uint64_t frameNumber = 0; // Frame number of the last submission using this context
     };
 
-    /** A resource whose destruction is deferred until the GPU no longer uses it */
-    struct PendingDeletion {
-        enum class Type : uint8_t {
-            VertexBuffer,
-            IndexBuffer,
-            BufferObject,
-            Texture,
-            DescriptorSet,
-            Pipeline,
-            RenderTarget,
-        };
-
-        Type type;
-        HandleBase::HandleId id;
-        uint64_t frameNumber; // Frame number in which the destruction was requested
-    };
-
     template <typename D, typename... ARGS>
     Handle<D> initHandle(ARGS&&... args)
     {
         return m_handleAllocator.allocateAndConstruct<D>(std::forward<ARGS>(args)...);
+    }
+
+    /** initHandle() for a VulkanResource, which records its handle to be destroyed by it */
+    template <typename D, typename... ARGS>
+    Handle<D> initResource(ARGS&&... args)
+    {
+        static_assert(std::is_base_of_v<VulkanResource, D>);
+        Handle<D> handle = initHandle<D>(std::forward<ARGS>(args)...);
+        static_cast<VulkanResource*>(handle_cast<D*>(handle))->m_handleId = handle.getId();
+        return handle;
     }
 
     template <typename D, typename B, typename... ARGS>
@@ -237,15 +234,15 @@ private:
 
     void buildFeatures();
 
-    void enqueueDeletion(PendingDeletion::Type type, const HandleBase& handle);
+    /** Creates the depth attachment of the default render target in place */
+    bool initDepthImage(VulkanImage& image, VkExtent2D extent);
 
-    /** Destroys the resources requested in frames up to completedFrameNumber */
-    void processDeletionQueue(uint64_t completedFrameNumber);
+    /** Writes the resource used by a binding of a descriptor set, referencing it */
+    void setDescriptorBinding(VulkanDescriptorSet& descriptorSet, uint32_t binding,
+                              VulkanResource* resource);
 
-    /** Destroys all pending resources. The GPU must be idle. */
-    void flushDeletionQueue();
-
-    void executeDeletion(const PendingDeletion& deletion);
+    /** Destroys a resource whose last reference was released, according to its type */
+    void destroyResource(VulkanResource* resource);
 
     void destroyVertexBufferNow(VertexBufferHandle handle);
 
@@ -277,11 +274,9 @@ private:
     uint32_t m_currentFrameIndex = 0;
     uint64_t m_currentFrameNumber = 1;   // Frame number currently being recorded
     uint64_t m_completedFrameNumber = 0; // Last frame number known to be completed by the GPU
-    std::deque<PendingDeletion> m_deletionQueue;
 
     std::unique_ptr<ResourceUploader> m_resourceUploader;
-    std::shared_ptr<VulkanImage> m_depthBuffer;
-    TextureHandle m_depthBufferHandle;
+    TextureHandle m_depthBufferHandle; // Referenced by the device until terminate()
     std::unique_ptr<SamplerCache> m_samplerCache;
     std::unique_ptr<VulkanPipelineCache> m_pipelineCache;
     uint32_t m_nextObjectId = 1; // Ids of shader modules and pipeline layouts in pipeline keys

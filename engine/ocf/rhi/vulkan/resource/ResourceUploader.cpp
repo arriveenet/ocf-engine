@@ -21,12 +21,18 @@ bool ResourceUploader::initialize(VulkanDevice& device)
 
 void ResourceUploader::cleanup()
 {
+    // Transfers never submitted are dropped with the references to their destinations
+    m_transferEntries.clear();
+    m_transferImageEntries.clear();
+    m_owners.releaseAll(*m_vulkanDevice);
+
     vkDestroyFence(m_vulkanDevice->getDevice(), m_transferFence, nullptr);
     m_transferFence = VK_NULL_HANDLE;
 }
 
-bool ResourceUploader::uploadBuffer(VulkanBuffer& target, const void* pData, VkDeviceSize size,
-                                    VkDeviceSize offset, VkAccessFlags nextAccessMask)
+bool ResourceUploader::uploadBuffer(VulkanResource* owner, VulkanBuffer& target,
+                                    const void* pData, VkDeviceSize size, VkDeviceSize offset,
+                                    VkAccessFlags nextAccessMask)
 {
     if (size == 0) {
         return true;
@@ -52,6 +58,7 @@ bool ResourceUploader::uploadBuffer(VulkanBuffer& target, const void* pData, VkD
         return false;
     }
 
+    m_owners.add(owner);
     m_transferEntries.push_back(PendingTransfer{.stagingBuffer = std::move(stagingBuffer),
                                                 .destinationBuffer = &target,
                                                 .dstOffset = offset,
@@ -60,11 +67,12 @@ bool ResourceUploader::uploadBuffer(VulkanBuffer& target, const void* pData, VkD
     return true;
 }
 
-bool ResourceUploader::uploadImage(std::shared_ptr<VulkanImage> target,
+bool ResourceUploader::uploadImage(VulkanResource* owner, VulkanImage& target,
                                    TextureUploadRequest& request)
 {
+    m_owners.add(owner);
     auto& entry = m_transferImageEntries.emplace_back();
-    entry.destinationTexture = target;
+    entry.destinationTexture = &target;
     entry.stagingBuffer = std::move(request.staging);
     entry.copyRegions = request.copyRegions;
     entry.dstAccessMask = request.nextAccessFlags;
@@ -127,7 +135,7 @@ void ResourceUploader::submitAndWait()
 
     // Process image
     for (auto& entry : m_transferImageEntries) {
-        auto& dst = entry.destinationTexture;
+        VulkanImage* dst = entry.destinationTexture;
         auto& src = entry.stagingBuffer;
 
         VkImageSubresourceRange range{
@@ -198,6 +206,9 @@ void ResourceUploader::submitAndWait()
     m_transferEntries.clear();
     m_transferImageEntries.clear();
     commandBuffer.reset();
+
+    // The copies are done, so the destinations may be destroyed
+    m_owners.releaseAll(*m_vulkanDevice);
 }
 
 } // namespace ocf::rhi

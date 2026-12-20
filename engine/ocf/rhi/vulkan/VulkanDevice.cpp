@@ -107,20 +107,20 @@ void VulkanDevice::terminate()
     // Wait for the device to be idle before destroying resources
     vkDeviceWaitIdle(m_device);
 
-    if (m_depthBuffer) {
-        m_depthBuffer->destroy();
-        m_depthBuffer.reset();
+    // The GPU is idle, so the command buffers and the pending uploads no longer need their
+    // resources. Resources destroyed by the application go with their last reference.
+    for (auto& frame : m_frameContext) {
+        frame.commandBuffer->releaseResources();
     }
-
-    if (m_depthBufferHandle) {
-        destroyTextureNow(m_depthBufferHandle);
-    }
-
-    flushDeletionQueue();
 
     if (m_resourceUploader) {
         m_resourceUploader->cleanup();
         m_resourceUploader.reset();
+    }
+
+    if (m_depthBufferHandle) {
+        releaseResource(handle_cast<VulkanTexture*>(m_depthBufferHandle));
+        m_depthBufferHandle.clear();
     }
 
     if (m_samplerCache) {
@@ -167,7 +167,7 @@ VertexBufferInfoHandle VulkanDevice::createVertexBufferInfo(uint8_t attributeCou
 VertexBufferHandle VulkanDevice::createVertexBuffer(uint32_t bufferSize, BufferUsage usage,
                                                     VertexBufferInfoHandle vbih)
 {
-    Handle<VulkanVertexBuffer> handle = initHandle<VulkanVertexBuffer>(vbih);
+    Handle<VulkanVertexBuffer> handle = initResource<VulkanVertexBuffer>(vbih);
     VulkanVertexBuffer* vb = handle_cast<VulkanVertexBuffer*>(handle);
 
     const VulkanBufferDesc desc{
@@ -188,7 +188,7 @@ VertexBufferHandle VulkanDevice::createVertexBuffer(uint32_t bufferSize, BufferU
 IndexBufferHandle VulkanDevice::createIndexBuffer(ElementType elementType, uint32_t indexCount,
                                                   BufferUsage usage)
 {
-    Handle<VulkanIndexBuffer> handle = initHandle<VulkanIndexBuffer>();
+    Handle<VulkanIndexBuffer> handle = initResource<VulkanIndexBuffer>();
     VulkanIndexBuffer* ib = handle_cast<VulkanIndexBuffer*>(handle);
 
     const uint8_t elementSize = static_cast<uint8_t>(getElementTypeSize(elementType));
@@ -214,7 +214,7 @@ IndexBufferHandle VulkanDevice::createIndexBuffer(ElementType elementType, uint3
 
 BufferObjectHandle VulkanDevice::createBufferObject(BufferType type, uint32_t byteCount)
 {
-    Handle<VulkanBufferObject> handle = initHandle<VulkanBufferObject>();
+    Handle<VulkanBufferObject> handle = initResource<VulkanBufferObject>();
     VulkanBufferObject* bo = handle_cast<VulkanBufferObject*>(handle);
 
     if (type == BufferType::Uniform) {
@@ -239,7 +239,7 @@ TextureHandle VulkanDevice::createTexture(SamplerType target, uint8_t levels, Te
                                           uint32_t width, uint32_t height, uint32_t depth,
                                           TextureUsage usage)
 {
-    Handle<VulkanTexture> handle = initHandle<VulkanTexture>();
+    Handle<VulkanTexture> handle = initResource<VulkanTexture>();
     VulkanTexture* tex = handle_cast<VulkanTexture*>(handle);
 
     VkExtent2D extent{
@@ -251,14 +251,13 @@ TextureHandle VulkanDevice::createTexture(SamplerType target, uint8_t levels, Te
     const uint32_t mipLevels = levels;
 
     // Set the destination texture
-    tex->image = VulkanImage::create(m_device, m_allocator,
-                                     VulkanImageDesc{
-                                         .extent = extent,
-                                         .format = vkFormat,
-                                         .mipLevels = mipLevels,
-                                         .usage = VulkanUtility::getImageUsageFlags(usage),
-                                     });
-    if (!tex->image) {
+    const VulkanImageDesc desc{
+        .extent = extent,
+        .format = vkFormat,
+        .mipLevels = mipLevels,
+        .usage = VulkanUtility::getImageUsageFlags(usage),
+    };
+    if (!tex->image.init(m_device, m_allocator, desc)) {
         OCF_LOG_ERROR("Failed to create texture ({}x{})", width, height);
     }
     tex->width = static_cast<uint16_t>(width);
@@ -336,7 +335,7 @@ DescriptorSetLayoutHandle VulkanDevice::createDescriptorLayoutSet(const Descript
 
 DescriptorSetHandle VulkanDevice::createDescriptorSet(DescriptorSetLayoutHandle dslh)
 {
-    Handle<VulkanDescriptorSet> handle = initHandle<VulkanDescriptorSet>();
+    Handle<VulkanDescriptorSet> handle = initResource<VulkanDescriptorSet>();
     VulkanDescriptorSet* ds = handle_cast<VulkanDescriptorSet*>(handle);
 
     VulkanDescriptorSetLayout* dsl = handle_cast<VulkanDescriptorSetLayout*>(dslh);
@@ -349,7 +348,7 @@ DescriptorSetHandle VulkanDevice::createDescriptorSet(DescriptorSetLayoutHandle 
 
 PipelineHandle VulkanDevice::createPipeline(const PipelineState& state)
 {
-    Handle<VulkanPipeline> handle = initHandle<VulkanPipeline>();
+    Handle<VulkanPipeline> handle = initResource<VulkanPipeline>();
     VulkanPipeline* pipeline = handle_cast<VulkanPipeline*>(handle);
 
     VkDescriptorSetLayout setLayouts[DESCRIPTOR_SET_COUNT_MAX] = {};
@@ -467,24 +466,33 @@ SwapchainHandle VulkanDevice::createSwapchain(Window* window, uint32_t width, ui
     return Handle<RHISwapchain>{handle.getId()};
 }
 
-std::shared_ptr<VulkanImage> VulkanDevice::createDepthImage(VkExtent2D extent) const
+bool VulkanDevice::initDepthImage(VulkanImage& image, VkExtent2D extent)
 {
-    auto image = VulkanImage::create(m_device, m_allocator,
-                                     VulkanImageDesc{
-                                         .extent = extent,
-                                         .format = VK_FORMAT_D32_SFLOAT,
-                                         .mipLevels = 1,
-                                         .usage = VK_IMAGE_USAGE_DEPTH_STENCIL_ATTACHMENT_BIT,
-                                     });
-    if (!image) {
+    const VulkanImageDesc desc{
+        .extent = extent,
+        .format = VK_FORMAT_D32_SFLOAT,
+        .mipLevels = 1,
+        .usage = VK_IMAGE_USAGE_DEPTH_STENCIL_ATTACHMENT_BIT,
+    };
+    if (!image.init(m_device, m_allocator, desc)) {
         OCF_LOG_ERROR("Failed to create depth buffer ({}x{})", extent.width, extent.height);
+        return false;
     }
-    return image;
+    return true;
+}
+
+VulkanImage* VulkanDevice::getDepthBuffer()
+{
+    if (!m_depthBufferHandle) {
+        return nullptr;
+    }
+    VulkanImage& image = handle_cast<VulkanTexture*>(m_depthBufferHandle)->image;
+    return image.isValid() ? &image : nullptr;
 }
 
 TextureHandle VulkanDevice::createDepthBuffer(uint32_t width, uint32_t height)
 {
-    Handle<VulkanTexture> handle = initHandle<VulkanTexture>();
+    Handle<VulkanTexture> handle = initResource<VulkanTexture>();
     VulkanTexture* tex = handle_cast<VulkanTexture*>(handle);
 
     VkExtent2D extent{
@@ -492,9 +500,13 @@ TextureHandle VulkanDevice::createDepthBuffer(uint32_t width, uint32_t height)
         .height = height,
     };
 
-    m_depthBuffer = createDepthImage(extent);
-    tex->image = m_depthBuffer;
+    initDepthImage(tex->image, extent);
 
+    // The device keeps its own reference, as it recreates the image with the swapchain
+    if (m_depthBufferHandle) {
+        releaseResource(handle_cast<VulkanTexture*>(m_depthBufferHandle));
+    }
+    tex->acquire();
     m_depthBufferHandle = Handle<RHITexture>{handle.getId()};
 
     return Handle<RHITexture>{handle.getId()};
@@ -505,20 +517,22 @@ RenderTargetHandle VulkanDevice::createRenderTarget(uint32_t width, uint32_t hei
 {
     assert(color.level == 0 && depth.level == 0 && "Only mipmap level 0 can be rendered to");
 
-    Handle<VulkanRenderTarget> handle = initHandle<VulkanRenderTarget>(width, height);
+    Handle<VulkanRenderTarget> handle = initResource<VulkanRenderTarget>(width, height);
     VulkanRenderTarget* rt = handle_cast<VulkanRenderTarget*>(handle);
 
-    // The render target shares the images, so it stays valid if the textures are destroyed first
+    // The render target references the textures, so it stays valid if they are destroyed first
     if (color.handle) {
         VulkanTexture* tex = handle_cast<VulkanTexture*>(color.handle);
         assert((tex->usage & TextureUsage::ColorAttachment) && "Texture is not a color attachment");
-        rt->color = tex->image;
+        tex->acquire();
+        rt->color = tex;
         rt->colorSampleable = tex->usage & TextureUsage::Sampleable;
     }
     if (depth.handle) {
         VulkanTexture* tex = handle_cast<VulkanTexture*>(depth.handle);
         assert((tex->usage & TextureUsage::DepthAttachment) && "Texture is not a depth attachment");
-        rt->depth = tex->image;
+        tex->acquire();
+        rt->depth = tex;
         rt->depthSampleable = tex->usage & TextureUsage::Sampleable;
     }
 
@@ -530,7 +544,7 @@ RenderTargetHandle VulkanDevice::createDefaultRenderTarget()
     const VkExtent2D extent = m_swapchain->getExtent();
 
     Handle<VulkanRenderTarget> handle =
-        initHandle<VulkanRenderTarget>(extent.width, extent.height);
+        initResource<VulkanRenderTarget>(extent.width, extent.height);
     VulkanRenderTarget* rt = handle_cast<VulkanRenderTarget*>(handle);
     rt->isDefault = true;
 
@@ -547,7 +561,11 @@ void VulkanDevice::destroyVertexBufferInfo(VertexBufferInfoHandle handle)
 
 void VulkanDevice::destroyVertexBuffer(VertexBufferHandle handle)
 {
-    enqueueDeletion(PendingDeletion::Type::VertexBuffer, handle);
+    // Destroyed now, or when the last command buffer, descriptor set or render target using it
+    // releases it
+    if (handle) {
+        releaseResource(handle_cast<VulkanVertexBuffer*>(handle));
+    }
 }
 
 void VulkanDevice::destroyVertexBufferNow(VertexBufferHandle handle)
@@ -560,7 +578,11 @@ void VulkanDevice::destroyVertexBufferNow(VertexBufferHandle handle)
 
 void VulkanDevice::destroyIndexBuffer(IndexBufferHandle handle)
 {
-    enqueueDeletion(PendingDeletion::Type::IndexBuffer, handle);
+    // Destroyed now, or when the last command buffer, descriptor set or render target using it
+    // releases it
+    if (handle) {
+        releaseResource(handle_cast<VulkanIndexBuffer*>(handle));
+    }
 }
 
 void VulkanDevice::destroyIndexBufferNow(IndexBufferHandle handle)
@@ -573,7 +595,11 @@ void VulkanDevice::destroyIndexBufferNow(IndexBufferHandle handle)
 
 void VulkanDevice::destroyBufferObject(BufferObjectHandle handle)
 {
-    enqueueDeletion(PendingDeletion::Type::BufferObject, handle);
+    // Destroyed now, or when the last command buffer, descriptor set or render target using it
+    // releases it
+    if (handle) {
+        releaseResource(handle_cast<VulkanBufferObject*>(handle));
+    }
 }
 
 void VulkanDevice::destroyBufferObjectNow(BufferObjectHandle handle)
@@ -588,7 +614,11 @@ void VulkanDevice::destroyBufferObjectNow(BufferObjectHandle handle)
 
 void VulkanDevice::destroyTexture(TextureHandle handle)
 {
-    enqueueDeletion(PendingDeletion::Type::Texture, handle);
+    // Destroyed now, or when the last command buffer, descriptor set or render target using it
+    // releases it
+    if (handle) {
+        releaseResource(handle_cast<VulkanTexture*>(handle));
+    }
 }
 
 void VulkanDevice::destroyTextureNow(TextureHandle handle)
@@ -598,8 +628,6 @@ void VulkanDevice::destroyTextureNow(TextureHandle handle)
     }
 
     VulkanTexture* tex = handle_cast<VulkanTexture*>(handle);
-    tex->image.reset();
-
     destruct(handle, tex);
 }
 
@@ -628,7 +656,11 @@ void VulkanDevice::destroyDescriptorSetLayout(DescriptorSetLayoutHandle handle)
 
 void VulkanDevice::destroyDescriptorSet(DescriptorSetHandle handle)
 {
-    enqueueDeletion(PendingDeletion::Type::DescriptorSet, handle);
+    // Destroyed now, or when the last command buffer, descriptor set or render target using it
+    // releases it
+    if (handle) {
+        releaseResource(handle_cast<VulkanDescriptorSet*>(handle));
+    }
 }
 
 void VulkanDevice::destroyDescriptorSetNow(DescriptorSetHandle handle)
@@ -640,12 +672,21 @@ void VulkanDevice::destroyDescriptorSetNow(DescriptorSetHandle handle)
     VulkanDescriptorSet* ds = handle_cast<VulkanDescriptorSet*>(handle);
     freeDescriptorSet(ds->vk.id);
 
+    for (auto& [binding, resource] : ds->bindings) {
+        releaseResource(resource);
+    }
+    ds->bindings.clear();
+
     destruct(handle, ds);
 }
 
 void VulkanDevice::destroyPipeline(PipelineHandle handle)
 {
-    enqueueDeletion(PendingDeletion::Type::Pipeline, handle);
+    // Destroyed now, or when the last command buffer, descriptor set or render target using it
+    // releases it
+    if (handle) {
+        releaseResource(handle_cast<VulkanPipeline*>(handle));
+    }
 }
 
 void VulkanDevice::destroyPipelineNow(PipelineHandle handle)
@@ -671,7 +712,11 @@ void VulkanDevice::destroyPipelineNow(PipelineHandle handle)
 
 void VulkanDevice::destroyRenderTarget(RenderTargetHandle handle)
 {
-    enqueueDeletion(PendingDeletion::Type::RenderTarget, handle);
+    // Destroyed now, or when the last command buffer, descriptor set or render target using it
+    // releases it
+    if (handle) {
+        releaseResource(handle_cast<VulkanRenderTarget*>(handle));
+    }
 }
 
 void VulkanDevice::destroyRenderTargetNow(RenderTargetHandle handle)
@@ -681,6 +726,12 @@ void VulkanDevice::destroyRenderTargetNow(RenderTargetHandle handle)
     }
 
     VulkanRenderTarget* rt = handle_cast<VulkanRenderTarget*>(handle);
+    if (rt->color != nullptr) {
+        releaseResource(rt->color);
+    }
+    if (rt->depth != nullptr) {
+        releaseResource(rt->depth);
+    }
     destruct(handle, rt);
 }
 
@@ -692,7 +743,7 @@ void VulkanDevice::updateBufferData(VertexBufferHandle handle, const void* data,
     }
 
     VulkanVertexBuffer* vb = handle_cast<VulkanVertexBuffer*>(handle);
-    if (!m_resourceUploader->uploadBuffer(vb->buffer, data, size, offset,
+    if (!m_resourceUploader->uploadBuffer(vb, vb->buffer, data, size, offset,
                                           VK_ACCESS_VERTEX_ATTRIBUTE_READ_BIT)) {
         OCF_LOG_ERROR("Failed to update vertex buffer");
     }
@@ -706,7 +757,7 @@ void VulkanDevice::updateIndexBufferData(IndexBufferHandle handle, const void* d
     }
 
     VulkanIndexBuffer* ib = handle_cast<VulkanIndexBuffer*>(handle);
-    if (!m_resourceUploader->uploadBuffer(ib->buffer, data, size, offset,
+    if (!m_resourceUploader->uploadBuffer(ib, ib->buffer, data, size, offset,
                                           VK_ACCESS_INDEX_READ_BIT)) {
         OCF_LOG_ERROR("Failed to update index buffer");
     }
@@ -754,6 +805,7 @@ void VulkanDevice::updateDescriptorSet(DescriptorSetHandle handle, BufferObjectH
     };
 
     vkUpdateDescriptorSets(m_device, uint32_t(writes.size()), writes.data(), 0, nullptr);
+    setDescriptorBinding(*descriptorSet, 0, bufferObject);
 }
 
 void VulkanDevice::updateDescriptorSetTexture(DescriptorSetHandle handle, TextureHandle texture,
@@ -768,7 +820,7 @@ void VulkanDevice::updateDescriptorSetTexture(DescriptorSetHandle handle, Textur
 
     VkDescriptorImageInfo imageInfo{
         .sampler = m_samplerCache->getSampler(sampler),
-        .imageView = vkTexture->image->getImageView(),
+        .imageView = vkTexture->image.getImageView(),
         .imageLayout = VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL,
     };
 
@@ -785,6 +837,7 @@ void VulkanDevice::updateDescriptorSetTexture(DescriptorSetHandle handle, Textur
     };
 
     vkUpdateDescriptorSets(m_device, uint32_t(writes.size()), writes.data(), 0, nullptr);
+    setDescriptorBinding(*descriptorSet, binding, vkTexture);
 }
 
 void VulkanDevice::updateTextureImage(TextureHandle handle, uint8_t level, uint32_t xoffset,
@@ -852,7 +905,7 @@ void VulkanDevice::updateTextureImage(TextureHandle handle, uint8_t level, uint3
                                  .nextLayout = VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL,
                                  .nextStageFlags = VK_PIPELINE_STAGE_FRAGMENT_SHADER_BIT};
 
-    m_resourceUploader->uploadImage(tex->image, request);
+    m_resourceUploader->uploadImage(tex, tex->image, request);
 }
 
 void VulkanDevice::generateMipmaps(TextureHandle handle)
@@ -862,11 +915,11 @@ void VulkanDevice::generateMipmaps(TextureHandle handle)
     }
 
     VulkanTexture* tex = handle_cast<VulkanTexture*>(handle);
-    if (!tex || !tex->image) {
+    if (!tex || !tex->image.isValid()) {
         return;
     }
 
-    const uint32_t mipLevels = tex->image->getMipmapCount();
+    const uint32_t mipLevels = tex->image.getMipmapCount();
     if (mipLevels <= 1) {
         return;
     }
@@ -876,8 +929,8 @@ void VulkanDevice::generateMipmaps(TextureHandle handle)
     auto commandBuffer = createCommandBuffer();
     commandBuffer->begin(VK_COMMAND_BUFFER_USAGE_ONE_TIME_SUBMIT_BIT);
 
-    VkImage image = tex->image->getImage();
-    VkExtent2D extent = tex->image->getExtent();
+    VkImage image = tex->image.getImage();
+    VkExtent2D extent = tex->image.getExtent();
 
     VulkanUtility::transitionImageLayout(
         *commandBuffer,
@@ -989,7 +1042,7 @@ void VulkanDevice::generateMipmaps(TextureHandle handle)
     vkQueueSubmit(m_graphicsQueue, 1, &submitInfo, VK_NULL_HANDLE);
     vkQueueWaitIdle(m_graphicsQueue);
 
-    tex->image->setLayout(VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL);
+    tex->image.setLayout(VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL);
 }
 
 std::shared_ptr<CommandBuffer> VulkanDevice::getCommandBuffer()
@@ -1032,8 +1085,8 @@ bool VulkanDevice::beginFrame()
     commandBuffer.begin();
     commandBuffer.transitionSwapchainImage(ResourceState::Undefined,
                                            ResourceState::ColorAttachment);
-    if (m_depthBuffer) {
-        commandBuffer.transitionImage(*m_depthBuffer, ResourceState::Undefined,
+    if (VulkanImage* depthBuffer = getDepthBuffer()) {
+        commandBuffer.transitionImage(*depthBuffer, ResourceState::Undefined,
                                       ResourceState::DepthStencilAttachment);
     }
     return true;
@@ -1197,10 +1250,11 @@ VulkanResult VulkanDevice::recreateSwapchain()
     }
 
     // The default render target reads the swapchain extent when it begins rendering, so only
-    // the depth buffer is resized. The texture keeps its handle, which the renderer holds.
+    // the depth buffer is resized. The texture keeps its handle, which the renderer holds, and
+    // its image is recreated in place: the swapchain recreation waited for the GPU to be idle.
     if (m_depthBufferHandle) {
-        m_depthBuffer = createDepthImage(m_swapchain->getExtent());
-        handle_cast<VulkanTexture*>(m_depthBufferHandle)->image = m_depthBuffer;
+        initDepthImage(handle_cast<VulkanTexture*>(m_depthBufferHandle)->image,
+                       m_swapchain->getExtent());
     }
 
     return result;
@@ -1212,9 +1266,10 @@ VulkanResult VulkanDevice::acquireNextImage()
     auto fence = frame->inFlightFence;
     vkWaitForFences(m_device, 1, &fence, VK_TRUE, UINT64_MAX);
 
-    // All work submitted up to this frame has completed, so its resources can be destroyed
+    // The last submission of this frame context has completed, so its command buffer releases
+    // the resources it used. Those destroyed in the meantime go with their last reference.
     m_completedFrameNumber = std::max(m_completedFrameNumber, frame->frameNumber);
-    processDeletionQueue(m_completedFrameNumber);
+    frame->commandBuffer->releaseResources();
     m_pipelineCache->gc(m_currentFrameNumber, m_completedFrameNumber);
 
     auto result = m_swapchain->acquireNextImage();
@@ -1303,62 +1358,56 @@ void VulkanDevice::advanceFrame()
     m_currentFrameIndex = (m_currentFrameIndex + 1) % MAX_FRAMES_IN_FLIGHT;
 }
 
-void VulkanDevice::enqueueDeletion(PendingDeletion::Type type, const HandleBase& handle)
+void VulkanDevice::releaseResource(VulkanResource* resource)
 {
-    if (!handle) {
-        return;
-    }
-
-    m_deletionQueue.push_back(PendingDeletion{
-        .type = type,
-        .id = handle.getId(),
-        .frameNumber = m_currentFrameNumber,
-    });
-}
-
-void VulkanDevice::processDeletionQueue(uint64_t completedFrameNumber)
-{
-    // Entries are queued in frame order, so stop at the first one still in flight
-    while (!m_deletionQueue.empty() &&
-           m_deletionQueue.front().frameNumber <= completedFrameNumber) {
-        executeDeletion(m_deletionQueue.front());
-        m_deletionQueue.pop_front();
+    assert(resource != nullptr && resource->m_refCount > 0 && "Releasing a destroyed resource");
+    if (--resource->m_refCount == 0) {
+        destroyResource(resource);
     }
 }
 
-void VulkanDevice::flushDeletionQueue()
+void VulkanDevice::destroyResource(VulkanResource* resource)
 {
-    for (const auto& deletion : m_deletionQueue) {
-        executeDeletion(deletion);
+    const HandleBase::HandleId id = resource->getHandleId();
+    switch (resource->getResourceType()) {
+    case VulkanResourceType::VertexBuffer:
+        destroyVertexBufferNow(VertexBufferHandle{id});
+        break;
+    case VulkanResourceType::IndexBuffer:
+        destroyIndexBufferNow(IndexBufferHandle{id});
+        break;
+    case VulkanResourceType::BufferObject:
+        destroyBufferObjectNow(BufferObjectHandle{id});
+        break;
+    case VulkanResourceType::Texture:
+        destroyTextureNow(TextureHandle{id});
+        break;
+    case VulkanResourceType::DescriptorSet:
+        destroyDescriptorSetNow(DescriptorSetHandle{id});
+        break;
+    case VulkanResourceType::Pipeline:
+        destroyPipelineNow(PipelineHandle{id});
+        break;
+    case VulkanResourceType::RenderTarget:
+        destroyRenderTargetNow(RenderTargetHandle{id});
+        break;
     }
-    m_deletionQueue.clear();
 }
 
-void VulkanDevice::executeDeletion(const PendingDeletion& deletion)
+void VulkanDevice::setDescriptorBinding(VulkanDescriptorSet& descriptorSet, uint32_t binding,
+                                        VulkanResource* resource)
 {
-    switch (deletion.type) {
-    case PendingDeletion::Type::VertexBuffer:
-        destroyVertexBufferNow(VertexBufferHandle{deletion.id});
-        break;
-    case PendingDeletion::Type::IndexBuffer:
-        destroyIndexBufferNow(IndexBufferHandle{deletion.id});
-        break;
-    case PendingDeletion::Type::BufferObject:
-        destroyBufferObjectNow(BufferObjectHandle{deletion.id});
-        break;
-    case PendingDeletion::Type::Texture:
-        destroyTextureNow(TextureHandle{deletion.id});
-        break;
-    case PendingDeletion::Type::DescriptorSet:
-        destroyDescriptorSetNow(DescriptorSetHandle{deletion.id});
-        break;
-    case PendingDeletion::Type::Pipeline:
-        destroyPipelineNow(PipelineHandle{deletion.id});
-        break;
-    case PendingDeletion::Type::RenderTarget:
-        destroyRenderTargetNow(RenderTargetHandle{deletion.id});
-        break;
+    // Acquired first, so that writing the same resource again does not destroy it.
+    // The set is not in use by the GPU when it is written, so the previous resource is released.
+    resource->acquire();
+    for (auto& [setBinding, previous] : descriptorSet.bindings) {
+        if (setBinding == binding) {
+            releaseResource(previous);
+            previous = resource;
+            return;
+        }
     }
+    descriptorSet.bindings.emplace_back(binding, resource);
 }
 
 void VulkanDevice::buildFeatures()

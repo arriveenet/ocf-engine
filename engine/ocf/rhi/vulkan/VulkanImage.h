@@ -6,7 +6,6 @@
 #include <vulkan/vulkan.h>
 
 #include <cstdint>
-#include <memory>
 
 namespace ocf::rhi {
 
@@ -21,24 +20,22 @@ struct VulkanImageDesc {
  * A 2D VkImage, its VMA allocation and a view of all its mip levels. A depth format makes a depth
  * image. Attachments get dedicated memory, sampled images are suballocated.
  *
- * Shared through std::shared_ptr: a texture, the render targets drawing into it and the device
- * (for the depth buffer) can hold the same image. The layout and the access of the last use are
- * tracked here for the barriers.
+ * Held by VulkanTexture, whose reference count keeps it alive while render targets or the GPU
+ * use it. The layout and the access of the last use are tracked here for the barriers.
  */
 class VulkanImage {
 public:
-    /** Returns nullptr on failure */
-    static std::shared_ptr<VulkanImage> create(VkDevice device, VmaAllocator allocator,
-                                               const VulkanImageDesc& desc);
-
     VulkanImage() noexcept = default;
     ~VulkanImage() { destroy(); }
 
     VulkanImage(const VulkanImage&) = delete;
     VulkanImage& operator=(const VulkanImage&) = delete;
 
+    /** Destroys the previous image first: the GPU must no longer use it */
     bool init(VkDevice device, VmaAllocator allocator, const VulkanImageDesc& desc);
     void destroy() noexcept;
+
+    bool isValid() const noexcept { return m_image != VK_NULL_HANDLE; }
 
     VkImage getImage() const noexcept { return m_image; }
     VkImageView getImageView() const noexcept { return m_imageView; }

@@ -3,6 +3,7 @@
 #pragma once
 
 #include "ocf/rhi/CommandBuffer.h"
+#include "ocf/rhi/vulkan/VulkanResource.h"
 
 #include <vulkan/vulkan.h>
 
@@ -55,6 +56,12 @@ public:
     void transitionImage(const VulkanImage& image, ResourceState oldState,
                          ResourceState newState);
 
+    /**
+     * Releases the resources bound since they were last released. Called once the GPU has
+     * executed the command buffer, before it is recorded again.
+     */
+    void releaseResources();
+
     VkCommandBuffer getHandle() const noexcept { return m_commandBuffer; }
 
     operator VkCommandBuffer() noexcept  { return m_commandBuffer; }
@@ -67,6 +74,9 @@ private:
 
     VulkanDevice& m_device;
     VkCommandBuffer m_commandBuffer;
+
+    // The resources the recorded commands use, kept alive until the GPU has executed them
+    VulkanResourceList m_resources;
     uint32_t m_renderingCount = 0; // Rendering passes recorded since begin()
 
     // The rendering pass being recorded. Pipelines are bound for its attachment formats.

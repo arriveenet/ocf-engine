@@ -7,16 +7,6 @@
 
 namespace ocf::rhi {
 
-std::shared_ptr<VulkanImage> VulkanImage::create(VkDevice device, VmaAllocator allocator,
-                                                 const VulkanImageDesc& desc)
-{
-    auto image = std::make_shared<VulkanImage>();
-    if (!image->init(device, allocator, desc)) {
-        return nullptr;
-    }
-    return image;
-}
-
 bool VulkanImage::init(VkDevice device, VmaAllocator allocator, const VulkanImageDesc& desc)
 {
     destroy();
