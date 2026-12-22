@@ -8,6 +8,7 @@
 #include <cmath>
 #include <string>
 #include <unordered_map>
+#include <utility>
 
 namespace ocf {
 
@@ -274,6 +275,59 @@ PrimitiveMesh::Arrays PrimitiveMesh::generateTorusArrays(float majorRadius, floa
     return builder.build();
 }
 
+PrimitiveMesh::Arrays PrimitiveMesh::generateGridArrays(const GridMeshParams& params)
+{
+    const uint32_t cellsX = std::max(params.cellsX, 1u);
+    const uint32_t cellsZ = std::max(params.cellsZ, 1u);
+    const float halfX = static_cast<float>(cellsX) * params.cellSize;
+    const float halfZ = static_cast<float>(cellsZ) * params.cellSize;
+
+    PackedVec3Array positions;
+    PackedVec4Array colors;
+    PackedUint32Array indices;
+
+    const auto addLine = [&](const vec3& from, const vec3& to, const vec4& color) {
+        for (const vec3& position : {from, to}) {
+            indices.push_back(static_cast<uint32_t>(positions.size()));
+            positions.push_back(position);
+            colors.push_back(color);
+        }
+    };
+
+    // With DepthFunc::Less the first line drawn wins where lines cross, so the most important lines
+    // come first: the axes, then the major lines, then the rest
+    addLine(vec3(-halfX, 0.0f, 0.0f), vec3(halfX, 0.0f, 0.0f), params.axisColorX);
+    addLine(vec3(0.0f, 0.0f, -halfZ), vec3(0.0f, 0.0f, halfZ), params.axisColorZ);
+
+    for (const bool major : {true, false}) {
+        const vec4& color = major ? params.majorColor : params.color;
+        const auto isInPass = [&](uint32_t i) {
+            return (params.majorInterval != 0 && i % params.majorInterval == 0) == major;
+        };
+
+        for (uint32_t i = 1; i <= cellsZ; i++) {
+            if (isInPass(i)) {
+                const float z = static_cast<float>(i) * params.cellSize;
+                addLine(vec3(-halfX, 0.0f, z), vec3(halfX, 0.0f, z), color);
+                addLine(vec3(-halfX, 0.0f, -z), vec3(halfX, 0.0f, -z), color);
+            }
+        }
+        for (uint32_t i = 1; i <= cellsX; i++) {
+            if (isInPass(i)) {
+                const float x = static_cast<float>(i) * params.cellSize;
+                addLine(vec3(x, 0.0f, -halfZ), vec3(x, 0.0f, halfZ), color);
+                addLine(vec3(-x, 0.0f, -halfZ), vec3(-x, 0.0f, halfZ), color);
+            }
+        }
+    }
+
+    Arrays arrays;
+    arrays[Mesh::ArrayType::ArrayVertex] = std::move(positions);
+    arrays[Mesh::ArrayType::ArrayColor] = std::move(colors);
+    arrays[Mesh::ArrayType::ArrayIndex] = std::move(indices);
+    return arrays;
+}
+
 Ref<Mesh> PrimitiveMesh::createPlane(const vec2& size, uint32_t subdivisionsX,
                                      uint32_t subdivisionsZ,
                                      const Mesh::MaterialParams& materialParams)
@@ -310,12 +364,20 @@ Ref<Mesh> PrimitiveMesh::createTorus(float majorRadius, float minorRadius, uint3
         generateTorusArrays(majorRadius, minorRadius, ringSegments, tubeSegments), materialParams);
 }
 
+Ref<Mesh> PrimitiveMesh::createGrid(const GridMeshParams& params,
+                                    const Mesh::MaterialParams& materialParams)
+{
+    return createFromArrays(generateGridArrays(params), materialParams,
+                            Mesh::PrimitiveType::Lines);
+}
+
 Ref<Mesh> PrimitiveMesh::createFromArrays(const Arrays& arrays,
-                                          const Mesh::MaterialParams& materialParams)
+                                          const Mesh::MaterialParams& materialParams,
+                                          Mesh::PrimitiveType primitive)
 {
     Ref<Mesh> mesh(new Mesh());
     const std::unordered_map<std::string, Mesh::TextureData> textures;
-    mesh->addSubMeshFromArrays(Mesh::PrimitiveType::Triangles, arrays, materialParams, textures);
+    mesh->addSubMeshFromArrays(primitive, arrays, materialParams, textures);
     return mesh;
 }
 

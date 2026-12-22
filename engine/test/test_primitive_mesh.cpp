@@ -236,3 +236,83 @@ TEST(PrimitiveMeshTest, TorusClampsTooFewSegments)
     expectWellFormed(packed);
     EXPECT_EQ(unpack(packed).positions.size(), 4u * 4u);
 }
+
+TEST(PrimitiveMeshTest, GridCountsAndExtent)
+{
+    GridMeshParams params;
+    params.cellSize = 0.5f;
+    params.cellsX = 4;
+    params.cellsZ = 2;
+    const auto packed = PrimitiveMesh::generateGridArrays(params);
+    const auto& positions = std::get<PackedVec3Array>(packed[Mesh::ArrayType::ArrayVertex]);
+    const auto& colors = std::get<PackedVec4Array>(packed[Mesh::ArrayType::ArrayColor]);
+    const auto& indices = std::get<PackedUint32Array>(packed[Mesh::ArrayType::ArrayIndex]);
+
+    // 2 * cells + 1 lines in each direction, with two vertices each
+    const size_t lineCount = (2u * 4u + 1u) + (2u * 2u + 1u);
+    ASSERT_EQ(positions.size(), lineCount * 2u);
+    ASSERT_EQ(colors.size(), positions.size());
+    ASSERT_EQ(indices.size(), positions.size());
+
+    for (size_t i = 0; i < indices.size(); i += 2) {
+        ASSERT_LT(indices[i], positions.size());
+        ASSERT_LT(indices[i + 1], positions.size());
+        const vec3& from = positions[indices[i]];
+        const vec3& to = positions[indices[i + 1]];
+        EXPECT_FLOAT_EQ(from.y, 0.0f);
+        EXPECT_FLOAT_EQ(to.y, 0.0f);
+
+        // Every line spans the whole grid along X or along Z
+        const vec3 span = to - from;
+        if (span.z == 0.0f) {
+            EXPECT_FLOAT_EQ(span.x, 4.0f);
+            EXPECT_LE(std::abs(from.z), 1.0f);
+        }
+        else {
+            EXPECT_FLOAT_EQ(span.x, 0.0f);
+            EXPECT_FLOAT_EQ(span.z, 2.0f);
+            EXPECT_LE(std::abs(from.x), 2.0f);
+        }
+    }
+}
+
+TEST(PrimitiveMeshTest, GridLineColors)
+{
+    // The red channel tells the kinds of line apart
+    GridMeshParams params;
+    params.cellsX = 4;
+    params.cellsZ = 4;
+    params.majorInterval = 2;
+    params.color = vec4(0.1f, 0.0f, 0.0f, 1.0f);
+    params.majorColor = vec4(0.2f, 0.0f, 0.0f, 1.0f);
+    params.axisColorX = vec4(0.3f, 0.0f, 0.0f, 1.0f);
+    params.axisColorZ = vec4(0.4f, 0.0f, 0.0f, 1.0f);
+
+    const auto countLines = [&params](float red) {
+        const auto packed = PrimitiveMesh::generateGridArrays(params);
+        const auto& colors = std::get<PackedVec4Array>(packed[Mesh::ArrayType::ArrayColor]);
+        size_t count = 0;
+        for (const vec4& color : colors) {
+            count += (color.x == red) ? 1 : 0;
+        }
+        return count / 2;
+    };
+
+    EXPECT_EQ(countLines(0.3f), 1u);
+    EXPECT_EQ(countLines(0.4f), 1u);
+    EXPECT_EQ(countLines(0.2f), 8u); // +-2 and +-4 in both directions
+    EXPECT_EQ(countLines(0.1f), 8u); // +-1 and +-3 in both directions
+
+    params.majorInterval = 0;
+    EXPECT_EQ(countLines(0.2f), 0u);
+    EXPECT_EQ(countLines(0.1f), 16u);
+}
+
+TEST(PrimitiveMeshTest, GridClampsZeroCells)
+{
+    GridMeshParams params;
+    params.cellsX = 0;
+    params.cellsZ = 0;
+    const auto packed = PrimitiveMesh::generateGridArrays(params);
+    EXPECT_EQ(std::get<PackedVec3Array>(packed[Mesh::ArrayType::ArrayVertex]).size(), 6u * 2u);
+}

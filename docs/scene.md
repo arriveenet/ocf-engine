@@ -43,7 +43,7 @@ SceneManager
 | `engine/ocf/scene/Camera.h` | `Camera` |
 | `engine/ocf/scene/Renderable.h` | `Renderable` |
 | `engine/ocf/scene/2d/` | 2D 描画コンポーネント（`Drawable2D`、`Sprite`、`Text`、`TileMapRenderer`） |
-| `engine/ocf/scene/3d/` | 3D 描画コンポーネント（`MeshInstance`） |
+| `engine/ocf/scene/3d/` | 3D 描画コンポーネント（`MeshInstance`、`InfiniteGrid`） |
 | `engine/ocf/scene/animation/` | Tween（`Tweener`）。フレームアニメーションの `SpriteAnimator` は `scene/2d/`（[animation.md](animation.md) を参照） |
 
 ---
@@ -238,7 +238,8 @@ Sprite* sprite = player->addComponent<Sprite>(getEngine(), texture);
 | `Sprite` | テクスチャの一部を矩形で描く。 |
 | `Text` | フォントで文字列を描く。 |
 | `TileMapRenderer` | タイルマップを描く（[tilemap.md](tilemap.md) を参照）。 |
-| `MeshInstance` | 3D メッシュを描く。 |
+| `MeshInstance` | 3D メッシュを描く。基本形状とグリッドは `PrimitiveMesh` で作れる。線で描くグリッドには `unlit_color` シェーダーを使う。 |
+| `InfiniteGrid` | ノードの XZ 平面に、端のないアンチエイリアス付きのグリッドを描く。カメラが離れるとマスが大きくなる。 |
 
 アニメーションのコンポーネント（`SpriteAnimator`、`Tweener`）は [animation.md](animation.md) を参照。
 

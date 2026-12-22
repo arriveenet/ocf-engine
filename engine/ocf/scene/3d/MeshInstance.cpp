@@ -103,6 +103,7 @@ void MeshInstance::setMesh(const Ref<Mesh>& mesh)
         pipeline.pipelineLayout.setLayout[1] = m_material->getDescriptorSetLayout().getHandle();
         pipeline.pipelineLayout.pushConstant = Renderer::OBJECT_PUSH_CONSTANT_RANGE;
         pipeline.rasterState = subMesh.materialParams.rasterState;
+        pipeline.primitiveType = subMesh.primitive;
 
         auto pipelineHandle = m_engine.getDevice().createPipeline(pipeline);
 

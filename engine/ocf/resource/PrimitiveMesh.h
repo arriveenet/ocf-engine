@@ -6,6 +6,7 @@
 #include "ocf/core/Variant.h"
 #include "ocf/math/vec2.h"
 #include "ocf/math/vec3.h"
+#include "ocf/math/vec4.h"
 #include "ocf/resource/Mesh.h"
 
 #include <array>
@@ -13,12 +14,28 @@
 
 namespace ocf {
 
+/** The layout and (linear) colors of a grid made by PrimitiveMesh::createGrid(). */
+struct GridMeshParams {
+    float cellSize = 1.0f;
+    uint32_t cellsX = 10;       ///< Cells on each side of the origin along X (at least 1)
+    uint32_t cellsZ = 10;       ///< Cells on each side of the origin along Z (at least 1)
+    uint32_t majorInterval = 5; ///< Every n-th line from the origin has majorColor. 0: none
+
+    math::vec4 color = math::vec4(0.1f, 0.1f, 0.1f, 1.0f);
+    math::vec4 majorColor = math::vec4(0.35f, 0.35f, 0.35f, 1.0f);
+    math::vec4 axisColorX = math::vec4(0.8f, 0.05f, 0.05f, 1.0f); ///< The line on the X axis
+    math::vec4 axisColorZ = math::vec4(0.05f, 0.15f, 0.8f, 1.0f); ///< The line on the Z axis
+};
+
 /*
  * Generates primitive shapes (plane, box, sphere, cylinder, torus) as Mesh resources.
  *
- * Every shape has positions, normals, tangents, texture coordinates and indices, so it can be
+ * Every solid shape has positions, normals, tangents, texture coordinates and indices, so it can be
  * drawn with the same shaders as a glTF model (e.g. basic_pbr). Triangles are counter-clockwise
  * seen from outside, the same convention as glTF. Shapes are centered on the origin, and Y is up.
+ *
+ * A grid is made of lines instead of triangles. It only has positions, colors and indices, so draw
+ * it with the unlit_color shaders.
  *
  * Like a mesh from ModelImporter, a created mesh has no GPU buffers yet: call
  * Mesh::createSubMeshBuffers() before drawing it and Mesh::terminate() when done.
@@ -54,6 +71,12 @@ public:
     static Arrays generateTorusArrays(float majorRadius, float minorRadius,
                                       uint32_t ringSegments = 48, uint32_t tubeSegments = 24);
 
+    /**
+     * A grid of lines (PrimitiveType::Lines) on the XZ plane, centered on the origin. Lines are one
+     * pixel wide at any distance.
+     */
+    static Arrays generateGridArrays(const GridMeshParams& params = {});
+
     static Ref<Mesh> createPlane(const math::vec2& size, uint32_t subdivisionsX = 1,
                                  uint32_t subdivisionsZ = 1,
                                  const Mesh::MaterialParams& materialParams = {});
@@ -72,9 +95,14 @@ public:
                                  uint32_t tubeSegments = 24,
                                  const Mesh::MaterialParams& materialParams = {});
 
-    /** Wraps arrays from a generate*Arrays() function in a Mesh with one triangle submesh. */
-    static Ref<Mesh> createFromArrays(const Arrays& arrays,
-                                      const Mesh::MaterialParams& materialParams = {});
+    /** baseColorFactor of materialParams tints the colors in params. */
+    static Ref<Mesh> createGrid(const GridMeshParams& params = {},
+                                const Mesh::MaterialParams& materialParams = {});
+
+    /** Wraps arrays from a generate*Arrays() function in a Mesh with one submesh. */
+    static Ref<Mesh> createFromArrays(
+        const Arrays& arrays, const Mesh::MaterialParams& materialParams = {},
+        Mesh::PrimitiveType primitive = Mesh::PrimitiveType::Triangles);
 };
 
 } // namespace ocf
