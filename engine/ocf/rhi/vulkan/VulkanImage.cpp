@@ -36,7 +36,7 @@ bool VulkanImage::init(VkDevice device, VmaAllocator allocator, const VulkanImag
     const bool isAttachment = (desc.usage & (VK_IMAGE_USAGE_COLOR_ATTACHMENT_BIT |
                                              VK_IMAGE_USAGE_DEPTH_STENCIL_ATTACHMENT_BIT)) != 0;
     const VmaAllocationCreateInfo allocCreateInfo{
-        .flags = isAttachment ? VMA_ALLOCATION_CREATE_DEDICATED_MEMORY_BIT
+        .flags = isAttachment ? VmaAllocationCreateFlags{VMA_ALLOCATION_CREATE_DEDICATED_MEMORY_BIT}
                               : VmaAllocationCreateFlags{0},
         .usage = VMA_MEMORY_USAGE_AUTO_PREFER_DEVICE,
         .requiredFlags = VK_MEMORY_PROPERTY_DEVICE_LOCAL_BIT,
