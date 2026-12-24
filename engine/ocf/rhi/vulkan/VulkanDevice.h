@@ -5,6 +5,7 @@
 #include "ocf/rhi/HandleAllocator.h"
 #include "ocf/rhi/vulkan/VulkanUtility.h"
 #include "ocf/rhi/vulkan/VulkanHandles.h"
+#include "ocf/rhi/vulkan/VulkanMemoryAllocator.h"
 #include "ocf/rhi/vulkan/resource/SamplerCache.h"
 
 #include "ocf/rhi/Device.h"
@@ -22,7 +23,7 @@ class VulkanCommandBuffer;
 class VulkanContext;
 class VulkanSwapchain;
 class ResourceUploader;
-class DepthBuffer;
+class VulkanImage;
 
 class VulkanDevice : public Device {
     friend class VulkanCommandBuffer;
@@ -30,9 +31,6 @@ class VulkanDevice : public Device {
 
 public:
     static const uint32_t MAX_FRAMES_IN_FLIGHT = 2;
-
-    static uint32_t findMemoryType(const VkMemoryRequirements& requirements,
-                                   VkMemoryPropertyFlags properties);
 
     VulkanDevice(const DeviceConfig& config, VulkanContext& context);
     ~VulkanDevice() override;
@@ -55,7 +53,7 @@ public:
                                 uint32_t width, uint32_t height, uint32_t depth,
                                 TextureUsage usage = TextureUsage::Default) override;
 
-    ShaderModuleHandle createShaderModule(ShaderStage stage, std::string_view filename,
+    ShaderModuleHandle createShaderModule(ShaderStage stage, const void* code, size_t size,
                                           const char* entryPoint = "main") override;
 
     DescriptorSetLayoutHandle createDescriptorLayoutSet(const DescriptorSetLayout& layout) override;
@@ -123,7 +121,19 @@ public:
 
     void endFrame() override;
 
+#if OCF_ENABLE_IMGUI
+    std::unique_ptr<ImGuiBackend> createImGuiBackend() override;
+#endif
+
     VkDevice getDevice() const noexcept { return m_device; }
+
+    VmaAllocator getAllocator() const noexcept { return m_allocator; }
+
+    /**
+     * Releases a reference taken with VulkanResource::acquire(), or the one of the handle.
+     * The resource is destroyed with its last reference.
+     */
+    void releaseResource(VulkanResource* resource);
 
     VulkanContext& getContext() const noexcept { return m_context; }
 
@@ -131,7 +141,8 @@ public:
 
     VkQueue getGraphicsQueue() const noexcept { return m_graphicsQueue; }
 
-    std::shared_ptr<DepthBuffer> getDepthBuffer() const noexcept { return m_depthBuffer; }
+    /** The depth attachment of the default render target, or nullptr before createDepthBuffer() */
+    VulkanImage* getDepthBuffer();
 
     VulkanSwapchain* getSwapchain() const noexcept { return m_swapchain; }
 
@@ -142,27 +153,20 @@ private:
         uint64_t frameNumber = 0; // Frame number of the last submission using this context
     };
 
-    /** A resource whose destruction is deferred until the GPU no longer uses it */
-    struct PendingDeletion {
-        enum class Type : uint8_t {
-            VertexBuffer,
-            IndexBuffer,
-            BufferObject,
-            Texture,
-            DescriptorSet,
-            Pipeline,
-            RenderTarget,
-        };
-
-        Type type;
-        HandleBase::HandleId id;
-        uint64_t frameNumber; // Frame number in which the destruction was requested
-    };
-
     template <typename D, typename... ARGS>
     Handle<D> initHandle(ARGS&&... args)
     {
         return m_handleAllocator.allocateAndConstruct<D>(std::forward<ARGS>(args)...);
+    }
+
+    /** initHandle() for a VulkanResource, which records its handle to be destroyed by it */
+    template <typename D, typename... ARGS>
+    Handle<D> initResource(ARGS&&... args)
+    {
+        static_assert(std::is_base_of_v<VulkanResource, D>);
+        Handle<D> handle = initHandle<D>(std::forward<ARGS>(args)...);
+        static_cast<VulkanResource*>(handle_cast<D*>(handle))->m_handleId = handle.getId();
+        return handle;
     }
 
     template <typename D, typename B, typename... ARGS>
@@ -197,6 +201,8 @@ private:
 
     VulkanResult createLogicalDevice();
 
+    VulkanResult createMemoryAllocator();
+
     VulkanResult createCommandPool();
 
     VulkanResult createDescriptorPool();
@@ -228,15 +234,15 @@ private:
 
     void buildFeatures();
 
-    void enqueueDeletion(PendingDeletion::Type type, const HandleBase& handle);
+    /** Creates the depth attachment of the default render target in place */
+    bool initDepthImage(VulkanImage& image, VkExtent2D extent);
 
-    /** Destroys the resources requested in frames up to completedFrameNumber */
-    void processDeletionQueue(uint64_t completedFrameNumber);
+    /** Writes the resource used by a binding of a descriptor set, referencing it */
+    void setDescriptorBinding(VulkanDescriptorSet& descriptorSet, uint32_t binding,
+                              VulkanResource* resource);
 
-    /** Destroys all pending resources. The GPU must be idle. */
-    void flushDeletionQueue();
-
-    void executeDeletion(const PendingDeletion& deletion);
+    /** Destroys a resource whose last reference was released, according to its type */
+    void destroyResource(VulkanResource* resource);
 
     void destroyVertexBufferNow(VertexBufferHandle handle);
 
@@ -253,12 +259,11 @@ private:
     void destroyRenderTargetNow(RenderTargetHandle handle);
 
 private:
-    static VkPhysicalDeviceMemoryProperties s_memoryProperties;
-
     VulkanContext& m_context;
     HandleAllocatorVK m_handleAllocator;
 
     VkDevice m_device = VK_NULL_HANDLE;
+    VmaAllocator m_allocator = nullptr;
     VkQueue m_graphicsQueue = VK_NULL_HANDLE;
     VkCommandPool m_commandPool = VK_NULL_HANDLE;
     VkDescriptorPool m_descriptorPool = VK_NULL_HANDLE;
@@ -269,11 +274,9 @@ private:
     uint32_t m_currentFrameIndex = 0;
     uint64_t m_currentFrameNumber = 1;   // Frame number currently being recorded
     uint64_t m_completedFrameNumber = 0; // Last frame number known to be completed by the GPU
-    std::deque<PendingDeletion> m_deletionQueue;
 
     std::unique_ptr<ResourceUploader> m_resourceUploader;
-    std::shared_ptr<DepthBuffer> m_depthBuffer;
-    TextureHandle m_depthBufferHandle;
+    TextureHandle m_depthBufferHandle; // Referenced by the device until terminate()
     std::unique_ptr<SamplerCache> m_samplerCache;
     std::unique_ptr<VulkanPipelineCache> m_pipelineCache;
     uint32_t m_nextObjectId = 1; // Ids of shader modules and pipeline layouts in pipeline keys
