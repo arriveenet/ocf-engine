@@ -13,6 +13,7 @@ set(HDRS
     InputSystemTest.h
     MainScene.h
     MeshInstanceTest.h
+    PrimitiveMeshTest.h
     RenderTargetTest.h
     SpriteSheetTest.h
     SpriteTest.h
@@ -27,6 +28,7 @@ set(SRCS
     InputSystemTest.cpp
     MainScene.cpp
     MeshInstanceTest.cpp
+    PrimitiveMeshTest.cpp
     RenderTargetTest.cpp
     TestBaseScene.cpp
     SpriteSheetTest.cpp
