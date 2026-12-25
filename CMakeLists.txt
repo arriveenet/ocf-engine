@@ -38,6 +38,8 @@ add_subdirectory(third-party/yyjson/ocf)
 
 add_subdirectory(engine)
 
+add_subdirectory(samples)
+
 add_subdirectory(tools)
 
 add_subdirectory(tests)
