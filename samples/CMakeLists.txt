@@ -2,3 +2,4 @@
 #  Sub Projects
 # ==================================================================================================
 add_subdirectory(atlantis)
+add_subdirectory(chess)
