@@ -6,6 +6,7 @@
 #include "FirstPersonCameraTest.h"
 #include "InputSystemTest.h"
 #include "MeshInstanceTest.h"
+#include "PrimitiveMeshTest.h"
 #include "RenderTargetTest.h"
 #include "SpriteSheetTest.h"
 #include "SpriteTest.h"
@@ -36,6 +37,10 @@ void MainScene::onImGui()
 
     if (ImGui::Button("MeshInstance Test")) {
         getSceneManager().change<MeshInstanceTest>();
+    }
+
+    if (ImGui::Button("PrimitiveMesh Test")) {
+        getSceneManager().change<PrimitiveMeshTest>();
     }
 
     if (ImGui::Button("FirstPersonCamera Test")) {

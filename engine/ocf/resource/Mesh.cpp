@@ -80,7 +80,7 @@ void Mesh::createSubMeshBuffers(Engine& engine)
             .metallicRoughnessTexture = metallicRoughnessTexture,
             .normalMapTexture = normalMapTexture,
             .materialParams = subMeshLoad.materialParams,
-            .primitive = PrimitiveType::Triangles, // Assuming triangles for now; adjust as needed
+            .primitive = subMeshLoad.primitive,
             .sampler = sampler,
             .center = subMeshLoad.center,
         };
@@ -184,6 +184,7 @@ void Mesh::addSubMeshFromArrays(PrimitiveType primitive,
 
     SubMeshLoad subMeshLoad{
         .format = format,
+        .primitive = primitive,
         .offsets = offsets,
         .vertexStride = uint8_t(vertexElementSize),
         .vertexCount = uint32_t(vertexCount),
@@ -348,6 +349,10 @@ VertexBuffer* Mesh::createVertexBuffer(Engine& engine, uint64_t format, uint32_t
     if ((format & ArrayFormat::ArrayFormatTangent) != 0) {
         builder.attribute(VertexAttribute::Tangent, VertexBuffer::AttributeType::Float4, stride,
                           offsets[ArrayType::ArrayTangent]);
+    }
+    if ((format & ArrayFormat::ArrayFormatColor) != 0) {
+        builder.attribute(VertexAttribute::Color, VertexBuffer::AttributeType::Float4, stride,
+                          offsets[ArrayType::ArrayColor]);
     }
     if ((format & ArrayFormat::ArrayFormatTexCoord0) != 0) {
         builder.attribute(VertexAttribute::TexCoord0, VertexBuffer::AttributeType::Float2, stride,

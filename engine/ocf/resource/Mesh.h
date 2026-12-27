@@ -114,6 +114,7 @@ protected:
 private:
     struct SubMeshLoad {
         uint64_t format;
+        PrimitiveType primitive;
         std::array<uint32_t, ArrayType::ArrayMax> offsets;
         uint8_t vertexStride;
         uint32_t vertexCount;
