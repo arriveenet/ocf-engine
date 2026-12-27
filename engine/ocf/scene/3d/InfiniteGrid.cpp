@@ -7,6 +7,7 @@
 #include "ocf/renderer/Material.h"
 #include "ocf/renderer/MaterialInstance.h"
 #include "ocf/renderer/Renderer.h"
+#include "ocf/renderer/ShaderLoader.h"
 #include "ocf/renderer/VertexBuffer.h"
 #include "ocf/rhi/Device.h"
 #include "ocf/rhi/PipelineState.h"
@@ -21,10 +22,12 @@ InfiniteGrid::InfiniteGrid(Engine& engine, const InfiniteGridParams& params)
 {
     auto& device = m_engine.getDevice();
     FileSystem* fileSystem = FileSystem::getInstance();
-    m_vertexShader = device.createShaderModule(
-        rhi::ShaderStage::Vertex, fileSystem->getAssetFullPath("shaders/infinite_grid.vert.spv"));
-    m_fragmentShader = device.createShaderModule(
-        rhi::ShaderStage::Fragment, fileSystem->getAssetFullPath("shaders/infinite_grid.frag.spv"));
+    m_vertexShader =
+        ShaderLoader::load(device, rhi::ShaderStage::Vertex,
+                           fileSystem->getAssetFullPath("shaders/infinite_grid.vert.spv"));
+    m_fragmentShader =
+        ShaderLoader::load(device, rhi::ShaderStage::Fragment,
+                           fileSystem->getAssetFullPath("shaders/infinite_grid.frag.spv"));
 
     m_material =
         Material::Builder()
