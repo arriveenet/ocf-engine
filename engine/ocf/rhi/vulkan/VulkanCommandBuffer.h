@@ -3,13 +3,14 @@
 #pragma once
 
 #include "ocf/rhi/CommandBuffer.h"
+#include "ocf/rhi/vulkan/VulkanResource.h"
 
 #include <vulkan/vulkan.h>
 
 namespace ocf::rhi {
 
 class VulkanDevice;
-class IImageResource;
+class VulkanImage;
 struct VulkanRenderTarget;
 
 class VulkanCommandBuffer : public CommandBuffer {
@@ -48,10 +49,18 @@ public:
     void drawIndexed(uint32_t indexCount, uint32_t instanceCount, uint32_t firstIndex,
                    uint32_t vertexOffset, uint32_t firstInstance) override;
 
-    void transitionLayout(ResourceState oldState, ResourceState newState) override;
+    /** Moves the current swapchain image between the states of a frame */
+    void transitionSwapchainImage(ResourceState oldState, ResourceState newState);
 
-    void transitionLayout(TextureHandle texture, ResourceState oldState,
-                          ResourceState newState) override;
+    /** Moves an image between the states of a frame, without tracking its layout */
+    void transitionImage(const VulkanImage& image, ResourceState oldState,
+                         ResourceState newState);
+
+    /**
+     * Releases the resources bound since they were last released. Called once the GPU has
+     * executed the command buffer, before it is recorded again.
+     */
+    void releaseResources();
 
     VkCommandBuffer getHandle() const noexcept { return m_commandBuffer; }
 
@@ -60,11 +69,14 @@ public:
 
 private:
     /** Moves an attachment of an offscreen render target from its tracked layout to newLayout */
-    void transitionAttachment(IImageResource& image, VkImageLayout newLayout,
+    void transitionAttachment(VulkanImage& image, VkImageLayout newLayout,
                               VkPipelineStageFlags2 dstStage, VkAccessFlags2 dstAccess);
 
     VulkanDevice& m_device;
     VkCommandBuffer m_commandBuffer;
+
+    // The resources the recorded commands use, kept alive until the GPU has executed them
+    VulkanResourceList m_resources;
     uint32_t m_renderingCount = 0; // Rendering passes recorded since begin()
 
     // The rendering pass being recorded. Pipelines are bound for its attachment formats.

@@ -6,7 +6,7 @@
 #include "ocf/rhi/vulkan/VulkanHandles.h"
 #include "ocf/rhi/vulkan/VulkanSwapchain.h"
 #include "ocf/rhi/vulkan/VulkanUtility.h"
-#include "ocf/rhi/vulkan/resource/ImageResource.h"
+#include "ocf/rhi/vulkan/VulkanImage.h"
 
 namespace {
 
@@ -45,8 +45,14 @@ VulkanCommandBuffer::VulkanCommandBuffer(VulkanDevice& device, VkCommandBuffer c
 
 VulkanCommandBuffer::~VulkanCommandBuffer()
 {
+    releaseResources();
     vkFreeCommandBuffers(m_device.getDevice(), m_device.getCommandPool(), 1, &m_commandBuffer);
     m_commandBuffer = VK_NULL_HANDLE;
+}
+
+void VulkanCommandBuffer::releaseResources()
+{
+    m_resources.releaseAll(m_device);
 }
 
 void VulkanCommandBuffer::begin()
@@ -83,6 +89,7 @@ void VulkanCommandBuffer::beginRendering(RenderTargetHandle rth, const Rendering
 {
     VulkanRenderTarget* target = m_device.handle_cast<VulkanRenderTarget*>(rth);
     m_currentTarget = target;
+    m_resources.add(target); // Which references its textures
 
     // A previous pass in this command buffer wrote the same attachments, so its writes must
     // finish before this pass loads or clears them
@@ -121,7 +128,8 @@ void VulkanCommandBuffer::beginRendering(RenderTargetHandle rth, const Rendering
     m_depthFormat = VK_FORMAT_UNDEFINED;
 
     if (target->isDefault) {
-        // The renderer moves the swapchain image and the depth buffer to the attachment layouts
+        // VulkanDevice::beginFrame() moves the swapchain image and the depth buffer to the
+        // attachment layouts for the whole frame
         const VulkanSwapchain* swapchain = m_device.getSwapchain();
         colorView = swapchain->getCurrentImageView();
         m_colorFormat = swapchain->getImageFormat().format;
@@ -138,7 +146,7 @@ void VulkanCommandBuffer::beginRendering(RenderTargetHandle rth, const Rendering
 
         // An attachment is undefined until a pass has drawn it, so it is cleared rather than loaded
         if (target->color) {
-            IImageResource& image = *target->color;
+            VulkanImage& image = target->color->image;
             clearColor = clearColor || image.getLayout() == VK_IMAGE_LAYOUT_UNDEFINED;
             transitionAttachment(image, VK_IMAGE_LAYOUT_COLOR_ATTACHMENT_OPTIMAL,
                                  VK_PIPELINE_STAGE_2_COLOR_ATTACHMENT_OUTPUT_BIT,
@@ -149,7 +157,7 @@ void VulkanCommandBuffer::beginRendering(RenderTargetHandle rth, const Rendering
         }
 
         if (target->depth && info.useDepthBuffer) {
-            IImageResource& image = *target->depth;
+            VulkanImage& image = target->depth->image;
             clearDepth = clearDepth || image.getLayout() == VK_IMAGE_LAYOUT_UNDEFINED;
             transitionAttachment(image, VK_IMAGE_LAYOUT_DEPTH_ATTACHMENT_OPTIMAL,
                                  VK_PIPELINE_STAGE_2_EARLY_FRAGMENT_TESTS_BIT |
@@ -224,12 +232,14 @@ void VulkanCommandBuffer::endRendering()
 
     // Later passes may sample what this pass drew
     constexpr VkImageLayout readLayout = VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL;
-    if (target->color && target->colorSampleable && target->color->getLayout() != readLayout) {
-        transitionAttachment(*target->color, readLayout, VK_PIPELINE_STAGE_2_FRAGMENT_SHADER_BIT,
+    if (target->color && target->colorSampleable &&
+        target->color->image.getLayout() != readLayout) {
+        transitionAttachment(target->color->image, readLayout, VK_PIPELINE_STAGE_2_FRAGMENT_SHADER_BIT,
                              VK_ACCESS_2_SHADER_READ_BIT);
     }
-    if (target->depth && target->depthSampleable && target->depth->getLayout() != readLayout) {
-        transitionAttachment(*target->depth, readLayout, VK_PIPELINE_STAGE_2_FRAGMENT_SHADER_BIT,
+    if (target->depth && target->depthSampleable &&
+        target->depth->image.getLayout() != readLayout) {
+        transitionAttachment(target->depth->image, readLayout, VK_PIPELINE_STAGE_2_FRAGMENT_SHADER_BIT,
                              VK_ACCESS_2_SHADER_READ_BIT);
     }
 }
@@ -237,6 +247,7 @@ void VulkanCommandBuffer::endRendering()
 void VulkanCommandBuffer::bindPipeline(PipelineHandle ph)
 {
     VulkanPipeline* pipeline = m_device.handle_cast<VulkanPipeline*>(ph);
+    m_resources.add(pipeline);
     VkPipeline vkPipeline = m_device.getPipeline(*pipeline, m_colorFormat, m_depthFormat);
 
     vkCmdBindPipeline(m_commandBuffer, VK_PIPELINE_BIND_POINT_GRAPHICS, vkPipeline);
@@ -247,6 +258,8 @@ void VulkanCommandBuffer::bindDescriptorSets(PipelineHandle ph, DescriptorSetHan
 {
     VulkanPipeline* pipeline = m_device.handle_cast<VulkanPipeline*>(ph);
     VulkanDescriptorSet* descriptorSet = m_device.handle_cast<VulkanDescriptorSet*>(dsh);
+    m_resources.add(pipeline);      // Its layout
+    m_resources.add(descriptorSet); // Which references its buffers and textures
 
     vkCmdBindDescriptorSets(m_commandBuffer, VK_PIPELINE_BIND_POINT_GRAPHICS, pipeline->vk.layout,
                             firstSet, descriptorSetCount, &descriptorSet->vk.id, 0, nullptr);
@@ -256,6 +269,7 @@ void VulkanCommandBuffer::pushConstants(PipelineHandle ph, ShaderStageFlags stag
                                         uint32_t offset, uint32_t size, const void* data)
 {
     VulkanPipeline* pipeline = m_device.handle_cast<VulkanPipeline*>(ph);
+    m_resources.add(pipeline); // Its layout
 
     vkCmdPushConstants(m_commandBuffer, pipeline->vk.layout,
                        VulkanUtility::getShaderStageFlagBits(stages), offset, size, data);
@@ -265,7 +279,8 @@ void VulkanCommandBuffer::bindVertexBuffers(uint32_t firstBinding, uint32_t bind
                                             VertexBufferHandle vbh)
 {
     VulkanVertexBuffer* vb = m_device.handle_cast<VulkanVertexBuffer*>(vbh);
-    VkBuffer buffer = vb->getBuffer();
+    m_resources.add(vb);
+    VkBuffer buffer = vb->buffer.getBuffer();
     VkDeviceSize offsets[] = {0};
     vkCmdBindVertexBuffers(m_commandBuffer, firstBinding, bindingCount, &buffer, offsets);
 }
@@ -273,7 +288,8 @@ void VulkanCommandBuffer::bindVertexBuffers(uint32_t firstBinding, uint32_t bind
 void VulkanCommandBuffer::bindIndexBuffer(IndexBufferHandle ibh, uint32_t offset)
 {
     VulkanIndexBuffer* ib = m_device.handle_cast<VulkanIndexBuffer*>(ibh);
-    VkBuffer buffer = ib->getBuffer();
+    m_resources.add(ib);
+    VkBuffer buffer = ib->buffer.getBuffer();
     VkIndexType indexType = (ib->elementSize == 4) ? VK_INDEX_TYPE_UINT32 : VK_INDEX_TYPE_UINT16;
     vkCmdBindIndexBuffer(m_commandBuffer, buffer, 0, indexType);
 }
@@ -292,7 +308,8 @@ void VulkanCommandBuffer::drawIndexed(uint32_t indexCount, uint32_t instanceCoun
                      firstInstance);
 }
 
-void VulkanCommandBuffer::transitionLayout(ResourceState oldState, ResourceState newState)
+void VulkanCommandBuffer::transitionSwapchainImage(ResourceState oldState,
+                                                   ResourceState newState)
 {
     auto swapchain = m_device.getSwapchain();
 
@@ -329,15 +346,9 @@ void VulkanCommandBuffer::transitionLayout(ResourceState oldState, ResourceState
     vkCmdPipelineBarrier2(m_commandBuffer, &dependencyInfo);
 }
 
-void VulkanCommandBuffer::transitionLayout(TextureHandle texture, ResourceState oldState,
-                                           ResourceState newState)
+void VulkanCommandBuffer::transitionImage(const VulkanImage& image, ResourceState oldState,
+                                          ResourceState newState)
 {
-    if (!texture) {
-        return;
-    }
-
-    VulkanTexture* tex = m_device.handle_cast<VulkanTexture*>(texture);
-
     const auto src = VulkanUtility::getResourceState(oldState);
     const auto dest = VulkanUtility::getResourceState(newState);
 
@@ -351,8 +362,8 @@ void VulkanCommandBuffer::transitionLayout(TextureHandle texture, ResourceState 
         .newLayout = dest.layout,
         .srcQueueFamilyIndex = VK_QUEUE_FAMILY_IGNORED,
         .dstQueueFamilyIndex = VK_QUEUE_FAMILY_IGNORED,
-        .image = tex->image->getImage(),
-        .subresourceRange = tex->image->getSubresourceRange(),
+        .image = image.getImage(),
+        .subresourceRange = image.getSubresourceRange(),
     };
 
     VkDependencyInfo dependencyInfo{.sType = VK_STRUCTURE_TYPE_DEPENDENCY_INFO,
@@ -361,7 +372,7 @@ void VulkanCommandBuffer::transitionLayout(TextureHandle texture, ResourceState 
     vkCmdPipelineBarrier2(m_commandBuffer, &dependencyInfo);
 }
 
-void VulkanCommandBuffer::transitionAttachment(IImageResource& image, VkImageLayout newLayout,
+void VulkanCommandBuffer::transitionAttachment(VulkanImage& image, VkImageLayout newLayout,
                                                VkPipelineStageFlags2 dstStage,
                                                VkAccessFlags2 dstAccess)
 {
