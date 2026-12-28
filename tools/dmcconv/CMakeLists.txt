@@ -8,7 +8,7 @@ set(TARGET dmcconv)
 # ==================================================================================================
 add_executable(${TARGET} main.cpp)
 
-set_target_properties(${TARGET} PROPERTIES OUTPUT_NAME ocf_dmcconv FOLDER Tools)
+set_target_properties(${TARGET} PROPERTIES OUTPUT_NAME dmcconv FOLDER Tools)
 
 target_link_libraries(${TARGET} PRIVATE ocfengine)
 

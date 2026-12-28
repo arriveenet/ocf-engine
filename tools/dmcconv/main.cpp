@@ -28,7 +28,7 @@ namespace {
 constexpr uint32_t PREVIEW_SAMPLE_RATE = 44100;
 constexpr float DEFAULT_TRIM_THRESHOLD_DB = -50.0f;
 
-constexpr const char* USAGE = R"(Usage: ocf_dmcconv <input> [<input> ...] [options]
+constexpr const char* USAGE = R"(Usage: dmcconv <input> [<input> ...] [options]
 
 Converts audio files (WAV, FLAC, MP3) to DMC samples (.dmc) for the APU's DMC channel.
 

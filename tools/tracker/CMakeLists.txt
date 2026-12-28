@@ -36,7 +36,7 @@ set(SRCS
 # ==================================================================================================
 add_executable(${TARGET} ${HDRS} ${SRCS})
 
-set_target_properties(${TARGET} PROPERTIES OUTPUT_NAME ocf_tracker FOLDER Tools)
+set_target_properties(${TARGET} PROPERTIES OUTPUT_NAME tracker FOLDER Tools)
 
 target_link_libraries(${TARGET} PRIVATE ocfengine)
 
