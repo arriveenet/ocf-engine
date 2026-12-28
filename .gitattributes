@@ -66,3 +66,9 @@
 # Tracker songs are always LF, as the tracker writes them
 ###############################################################################
 assets/songs/*.json text eol=lf
+
+###############################################################################
+# Scripts need the line endings of the shell that runs them
+###############################################################################
+*.sh text eol=lf
+*.bat text eol=crlf
