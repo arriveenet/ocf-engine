@@ -2,19 +2,20 @@
 #include "Generator.h"
 #include "ResourcePack.h"
 
-#include <stdexcept>
 #include <filesystem>
 #include <format>
 #include <fstream>
 #include <iostream>
 #include <optional>
+#include <stdexcept>
 #include <string_view>
 #include <vector>
 
 namespace fs = std::filesystem;
 using namespace respack;
 
-constexpr const char* USAGE = R"(Usage: respack -n <name> -o <output> --format <asm/c> [<input> ...]
+constexpr const char* USAGE =
+    R"(Usage: respack -n <name> -o <output> --format <asm/c> [<input> ...]
 Options:
   -h, --help    Show this help message
 )";
@@ -91,74 +92,73 @@ std::vector<uint8_t> loadFile(const fs::path& path)
     }
 
     std::ifstream fstream(path, std::ios::binary | std::ios::ate);
-	if (!fstream) {
-		throw std::runtime_error("Faild open file: " + path.generic_string());
-	}
+    if (!fstream) {
+        throw std::runtime_error("Faild open file: " + path.generic_string());
+    }
 
-	const auto fileSize = fstream.tellg();
-	if (fileSize < 0 ) {
-		throw std::runtime_error("File size is zero: " + path.generic_string());
-	}
-	std::vector<uint8_t> fileData(static_cast<size_t>(fileSize));
+    const auto fileSize = fstream.tellg();
+    if (fileSize < 0) {
+        throw std::runtime_error("File size is zero: " + path.generic_string());
+    }
+    std::vector<uint8_t> fileData(static_cast<size_t>(fileSize));
 
-	fstream.seekg(0, std::ios::beg);
+    fstream.seekg(0, std::ios::beg);
 
-	if (!fileData.empty()) {
-		fstream.read(reinterpret_cast<char*>(fileData.data()),
+    if (!fileData.empty()) {
+        fstream.read(reinterpret_cast<char*>(fileData.data()),
                      static_cast<std::streamsize>(fileData.size()));
-		if (!fstream) {
-			throw std::runtime_error("Failed to read file: " + path.generic_string());
-		}
-	}
+        if (!fstream) {
+            throw std::runtime_error("Failed to read file: " + path.generic_string());
+        }
+    }
 
-	return fileData;
+    return fileData;
 }
 
 std::vector<InputFile> loadInputFiles(const std::vector<fs::path>& inputs)
 {
-	std::vector<InputFile> inputFiles;
+    std::vector<InputFile> inputFiles;
 
-	for (const auto& file : inputs) {
-		
-		InputFile input {
-			.fileName = toFileName(file),
-			.data = std::move(loadFile(file)),
-		};
-		inputFiles.emplace_back(std::move(input));
-	}
+    for (const auto& file : inputs) {
 
-	return inputFiles;
+        InputFile input{
+            .fileName = toFileName(file),
+            .data = std::move(loadFile(file)),
+        };
+        inputFiles.emplace_back(std::move(input));
+    }
+
+    return inputFiles;
 }
 
-void writeTextFile(const fs::path& outPath, std::string_view fileName,
-               const std::string& content)
+void writeTextFile(const fs::path& outPath, std::string_view fileName, const std::string& content)
 {
-	fs::path path = outPath;
-	path.append(fileName);
+    fs::path path = outPath;
+    path.append(fileName);
 
-	std::ofstream file;
+    std::ofstream file;
     file.exceptions(std::ios::failbit | std::ios::badbit);
-	file.open(path);
-	file << content;
-	file.close();
+    file.open(path);
+    file << content;
+    file.close();
 }
 
 void writeBinaryFile(const fs::path& outPath, std::string_view fileName,
-               const std::vector<uint8_t>& data)
+                     const std::vector<uint8_t>& data)
 {
-	fs::path path = outPath;
-	path.append(fileName);
+    fs::path path = outPath;
+    path.append(fileName);
 
-	std::ofstream file;
+    std::ofstream file;
     file.exceptions(std::ios::failbit | std::ios::badbit);
-	file.open(path, std::ios::binary | std::ios::trunc);
-	
-	if (!data.empty()) {
-		file.write(reinterpret_cast<const char*>(data.data()),
-		           static_cast<std::streamsize>(data.size()));
-	}
+    file.open(path, std::ios::binary | std::ios::trunc);
 
-	file.close();
+    if (!data.empty()) {
+        file.write(reinterpret_cast<const char*>(data.data()),
+                   static_cast<std::streamsize>(data.size()));
+    }
+
+    file.close();
 }
 
 int main(int argc, char** argv)
@@ -180,49 +180,44 @@ int main(int argc, char** argv)
 
     bool succeeded = true;
 
-	try {
-		auto inputs = loadInputFiles(arguments->inputs);
+    try {
+        auto inputs = loadInputFiles(arguments->inputs);
 
-		auto result = buildResourcePack(arguments->name, inputs);
-		if (result.isErr()) {
-			throw std::runtime_error(result.unwrapErr());
-		}
+        auto result = buildResourcePack(arguments->name, inputs);
+        if (result.isErr()) {
+            throw std::runtime_error(result.unwrapErr());
+        }
 
-		ResourcePack pack = result.unwrap();
-	
-		fs::create_directories(arguments->output);
+        ResourcePack pack = result.unwrap();
 
-		// Header file
-		std::string headerString = generateHeader(pack);
-		writeTextFile(arguments->output, pack.name + ".h", headerString);
+        fs::create_directories(arguments->output);
 
-		switch (arguments->format) {
-		case ResourceFormat::ASM: {
-			// Binary file
-			writeBinaryFile(arguments->output, pack.name + ".bin", pack.data);
+        // Header file
+        std::string headerString = generateHeader(pack);
+        writeTextFile(arguments->output, pack.name + ".h", headerString);
 
-			// Assembly file
-			std::string assemblyString = generateAssembly(pack);
-			writeTextFile(arguments->output, pack.name + ".S", assemblyString);
-		}
-			break;
-		case ResourceFormat::C: {
-			// C source file
-			std::string sourceString = generateSource(pack);
-			writeTextFile(arguments->output, pack.name + ".c", sourceString);
-		}
-			break;
-		default:
-			break;
-		}
+        switch (arguments->format) {
+        case ResourceFormat::ASM: {
+            // Binary file
+            writeBinaryFile(arguments->output, pack.name + ".bin", pack.data);
 
-
-
-	}
-	catch (const std::exception& e) {
-		succeeded = false;
-		std::cerr << e.what() << '\n';
-	}
+            // Assembly file
+            std::string assemblyString = generateAssembly(pack);
+            writeTextFile(arguments->output, pack.name + ".S", assemblyString);
+        } break;
+        case ResourceFormat::C: {
+            // C source file
+            std::string sourceString = generateSource(pack);
+            writeTextFile(arguments->output, pack.name + ".c", sourceString);
+        } break;
+        default:
+            break;
+        }
+    }
+    catch (const std::exception& e) {
+        succeeded = false;
+        std::cerr << e.what() << '\n';
+    }
 
     return succeeded ? 0 : 1;
 }
