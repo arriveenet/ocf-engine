@@ -50,8 +50,13 @@ jobs:
 
       - name: Test (Linux)
         if: runner.os == 'Linux'
-        run: ./build/engine/test/test_ocfengine
+        run: |
+          ./build/engine/test/test_ocfengine
+          ./build/tools/respack/test/test_respack
 
       - name: Test (Windows)
         if: runner.os == 'Windows'
-        run: ./build/engine/test/${{ matrix.build_type }}/test_ocfengine.exe
+        shell: bash
+        run: |
+          ./build/engine/test/${{ matrix.build_type }}/test_ocfengine.exe
+          ./build/tools/respack/test/${{ matrix.build_type }}/test_respack.exe

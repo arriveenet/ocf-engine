@@ -82,4 +82,5 @@ cmake --build "$build_dir" --parallel
 if $run_tests; then
     echo "==> Testing"
     "$build_dir/engine/test/test_ocfengine"
+    "$build_dir/tools/respack/test/test_respack"
 fi

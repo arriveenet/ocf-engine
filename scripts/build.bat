@@ -84,8 +84,14 @@ cmake --build "%BUILD_DIR%" --config %BUILD_TYPE% --parallel || exit /b 1
 if not defined RUN_TESTS exit /b 0
 
 echo ==^> Testing
-set "TEST_EXE=%BUILD_DIR%\engine\test\%BUILD_TYPE%\test_ocfengine.exe"
-if not exist "%TEST_EXE%" set "TEST_EXE=%BUILD_DIR%\engine\test\test_ocfengine.exe"
+call :run_test engine\test test_ocfengine || exit /b 1
+call :run_test tools\respack\test test_respack || exit /b 1
+exit /b 0
+
+rem Runs the test %2 in the folder %1. Visual Studio puts it in a folder for the build type
+:run_test
+set "TEST_EXE=%BUILD_DIR%\%~1\%BUILD_TYPE%\%~2.exe"
+if not exist "%TEST_EXE%" set "TEST_EXE=%BUILD_DIR%\%~1\%~2.exe"
 "%TEST_EXE%" || exit /b 1
 exit /b 0
 
