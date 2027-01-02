@@ -3,6 +3,7 @@
 
 #include "ocf/core/Logger.h"
 #include "ocf/renderer/Texture.h"
+#include "ocf/resource/EngineResources.h"
 
 #include <cstdint>
 #include <utility>
@@ -11,13 +12,13 @@
 namespace ocf {
 
 Sprite::Sprite(Engine& engine, Texture* texture)
-    : Drawable2D(engine, "shaders/sprite.frag.spv")
+    : Drawable2D(engine, OCF_ENGINE_RESOURCE(SPRITE_FRAG_SPV))
 {
     setTexture(texture);
 }
 
 Sprite::Sprite(Engine& engine, const SpriteFrame& frame, Texture* texture)
-    : Drawable2D(engine, "shaders/sprite.frag.spv")
+    : Drawable2D(engine, OCF_ENGINE_RESOURCE(SPRITE_FRAG_SPV))
 {
     setSpriteFrame(frame, texture);
 }

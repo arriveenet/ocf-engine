@@ -9,8 +9,9 @@
 #include "ocf/scene/Component.h"
 
 #include <array>
+#include <cstddef>
 #include <cstdint>
-#include <string_view>
+#include <span>
 #include <vector>
 
 namespace ocf {
@@ -72,10 +73,10 @@ public:
 
 protected:
     /**
-     * @param fragmentShaderPath Asset path of a fragment shader that reads the color from
-     *        set 1 binding 0 and the texture from set 1 binding 1.
+     * @param fragmentShaderCode Compiled fragment shader that reads the color from set 1
+     *        binding 0 and the texture from set 1 binding 1. Only used during the call.
      */
-    Drawable2D(Engine& engine, std::string_view fragmentShaderPath);
+    Drawable2D(Engine& engine, std::span<const std::byte> fragmentShaderCode);
 
     /** @brief Build the geometry. Called from update() after the old one was released. */
     virtual void rebuild() = 0;

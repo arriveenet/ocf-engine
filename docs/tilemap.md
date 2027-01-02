@@ -212,7 +212,7 @@ renderer->setTextureFilter(TextureFilter::Nearest);
 
 レイヤーの重なり順は描画コマンドを追加した順で決まるため、ビューは **`View::SortMode::SubmitOrder`** で使う。`Distance` では半透明物体としてカメラからの距離順に並べ替えられるため、他の物体と混ざったときにレイヤーの順序が保証されない。
 
-シェーダーは `Sprite` と同じ `shaders/sprite.frag.spv` を使う。
+シェーダーは `Sprite` と同じ `sprite.frag`（エンジンに埋め込み済み）を使う。
 
 ### タイルの配置
 

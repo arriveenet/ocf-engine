@@ -1,14 +1,24 @@
 cmake_minimum_required(VERSION 3.20)
 project(ocfengine LANGUAGES CXX)
 
+# For the embedded resources
+if (CMAKE_SYSTEM_NAME STREQUAL "Linux")
+    enable_language(ASM)
+else()
+    enable_language(C)
+endif()
+
+include("${CMAKE_CURRENT_SOURCE_DIR}/../cmake/OcfAddResources.cmake")
+
 set(TARGET ocfengine)
+set(SHADER_BINARY_DIR "${CMAKE_CURRENT_BINARY_DIR}/shaders")
 
 # ==================================================================================================
 #  Options
 # ==================================================================================================
 option(BUILD_SHARED_LIBS "Build shared libraries" OFF)
 
-find_package(Vulkan REQUIRED)
+find_package(Vulkan REQUIRED COMPONENTS glslc)
 
 # ==================================================================================================
 #  Functions
@@ -65,6 +75,42 @@ elseif (LINUX)
     )
 endif()
 
+set(SHADER_SRCS
+    ocf/renderer/shaders/basic_pbr.vert
+    ocf/renderer/shaders/basic_pbr.frag
+    ocf/renderer/shaders/drawable2d.vert
+    ocf/renderer/shaders/infinite_grid.vert
+    ocf/renderer/shaders/infinite_grid.frag
+    ocf/renderer/shaders/sprite.frag
+    ocf/renderer/shaders/text.frag
+    ocf/renderer/shaders/unlit_color.vert
+    ocf/renderer/shaders/unlit_color.frag
+)
+
+# ==================================================================================================
+#  Compile shaders
+# ==================================================================================================
+file(MAKE_DIRECTORY "${SHADER_BINARY_DIR}")
+
+set(SPIRV_FILES)
+foreach(SHADER ${SHADER_SRCS})
+    get_filename_component(SHADER_NAME "${SHADER}" NAME)
+    set(SHADER_FILE "${CMAKE_CURRENT_SOURCE_DIR}/${SHADER}")
+    set(SPIRV_FILE "${SHADER_BINARY_DIR}/${SHADER_NAME}.spv")
+
+    add_custom_command(
+        OUTPUT "${SPIRV_FILE}"
+        COMMAND Vulkan::glslc "${SHADER_FILE}" -o "${SPIRV_FILE}"
+        DEPENDS "${SHADER_FILE}"
+        COMMENT "Compiling GLSL: ${SHADER_NAME}"
+        VERBATIM
+    )
+
+    list(APPEND SPIRV_FILES "${SPIRV_FILE}")
+endforeach()
+
+add_custom_target(ocfshaders DEPENDS ${SPIRV_FILES})
+
 # ==================================================================================================
 #  Includes & target definition
 # ==================================================================================================
@@ -102,6 +148,17 @@ if (OCF_ENABLE_IMGUI)
 else()
     target_compile_definitions(${TARGET} PUBLIC OCF_ENABLE_IMGUI=0)
 endif()
+
+add_dependencies(${TARGET} ocfshaders)
+
+# ==================================================================================================
+#  Embedded resources
+# ==================================================================================================
+# Used through ocf/resource/EngineResources.h
+ocf_add_resources(${TARGET}
+    NAME ocf_engine_resources
+    FILES ${SPIRV_FILES}
+)
 
 # ==================================================================================================
 #  Compiler flags

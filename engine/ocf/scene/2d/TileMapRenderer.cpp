@@ -3,6 +3,7 @@
 
 #include "ocf/core/Logger.h"
 #include "ocf/renderer/Texture.h"
+#include "ocf/resource/EngineResources.h"
 
 #include <array>
 #include <utility>
@@ -38,7 +39,7 @@ std::array<math::vec2, 4> getTileTexCoords(TileGid tile, const math::vec2& uv0,
 } // namespace
 
 TileMapRenderer::TileMapRenderer(Engine& engine, const Ref<TileMap>& tileMap)
-    : Drawable2D(engine, "shaders/sprite.frag.spv")
+    : Drawable2D(engine, OCF_ENGINE_RESOURCE(SPRITE_FRAG_SPV))
     , m_tileMap(tileMap)
 {
 }

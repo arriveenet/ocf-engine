@@ -26,7 +26,7 @@ packages=(
     # Vulkan
     libvulkan-dev
     vulkan-validationlayers     # Debug builds do not start without it
-    glslang-tools               # Only for recompiling assets/shaders
+    glslc                       # Compiles engine/ocf/renderer/shaders during the build
 
     # GLFW (X11 and Wayland)
     libgl-dev

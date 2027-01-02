@@ -4,18 +4,14 @@
 #include <ocf/core/Engine.h>
 #include <ocf/input/InputSystem.h>
 #include <ocf/math/geometric.h>
-#include <ocf/platform/FileSystem.h>
 #include <ocf/resource/PrimitiveMesh.h>
 #include <ocf/scene/3d/FirstPersonCamera.h>
 #include <ocf/scene/3d/FirstPersonController.h>
 #include <ocf/scene/3d/InfiniteGrid.h>
-#include <ocf/scene/3d/MeshInstance.h>
 #include <ocf/scene/SceneGraph.h>
 #include <ocf/scene/View.h>
 
 #include <imgui.h>
-
-#include <string>
 
 using namespace ocf;
 
@@ -66,7 +62,8 @@ void PrimitiveMeshTest::onEnter()
     // Slightly below the grids, so they do not fight for the same depth
     m_groundNode = addPrimitive(ground, math::vec3(0.0f, -0.01f, 0.0f));
     m_groundNode->setVisible(m_showGround);
-    m_gridNode = addPrimitive(PrimitiveMesh::createGrid(), math::vec3(0.0f), "unlit_color");
+    m_gridNode = addPrimitive(PrimitiveMesh::createGrid(), math::vec3(0.0f),
+                              MeshInstance::Shader::UnlitColor);
     m_gridNode->setVisible(m_showGrid);
     m_infiniteGridNode = m_world->getRoot()->createChild();
     m_infiniteGrid = m_infiniteGridNode->addComponent<InfiniteGrid>(engine);
@@ -78,20 +75,15 @@ void PrimitiveMeshTest::onEnter()
 }
 
 Node* PrimitiveMeshTest::addPrimitive(const Ref<Mesh>& mesh, const math::vec3& position,
-                                      std::string_view shaderName)
+                                      MeshInstance::Shader shader)
 {
     Engine& engine = getEngine();
     mesh->createSubMeshBuffers(engine);
     m_meshes.push_back(mesh);
 
-    FileSystem* fileSystem = FileSystem::getInstance();
-    const std::string shader = "shaders/" + std::string(shaderName);
-    const auto vsPath = fileSystem->getAssetFullPath(shader + ".vert.spv");
-    const auto fsPath = fileSystem->getAssetFullPath(shader + ".frag.spv");
-
     Node* node = m_world->getRoot()->createChild();
     node->setPosition(position);
-    node->addComponent<MeshInstance>(engine, vsPath, fsPath)->setMesh(mesh);
+    node->addComponent<MeshInstance>(engine, shader)->setMesh(mesh);
     return node;
 }
 

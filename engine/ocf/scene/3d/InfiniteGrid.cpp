@@ -2,13 +2,12 @@
 #include "ocf/scene/3d/InfiniteGrid.h"
 
 #include "ocf/core/Engine.h"
-#include "ocf/platform/FileSystem.h"
 #include "ocf/renderer/IndexBuffer.h"
 #include "ocf/renderer/Material.h"
 #include "ocf/renderer/MaterialInstance.h"
 #include "ocf/renderer/Renderer.h"
-#include "ocf/renderer/ShaderLoader.h"
 #include "ocf/renderer/VertexBuffer.h"
+#include "ocf/resource/EngineResources.h"
 #include "ocf/rhi/Device.h"
 #include "ocf/rhi/PipelineState.h"
 
@@ -21,13 +20,13 @@ InfiniteGrid::InfiniteGrid(Engine& engine, const InfiniteGridParams& params)
     : m_engine(engine)
 {
     auto& device = m_engine.getDevice();
-    FileSystem* fileSystem = FileSystem::getInstance();
-    m_vertexShader =
-        ShaderLoader::load(device, rhi::ShaderStage::Vertex,
-                           fileSystem->getAssetFullPath("shaders/infinite_grid.vert.spv"));
+    const auto vertexShaderCode = OCF_ENGINE_RESOURCE(INFINITE_GRID_VERT_SPV);
+    m_vertexShader = device.createShaderModule(rhi::ShaderStage::Vertex, vertexShaderCode.data(),
+                                               vertexShaderCode.size(), "main");
+    const auto fragmentShaderCode = OCF_ENGINE_RESOURCE(INFINITE_GRID_FRAG_SPV);
     m_fragmentShader =
-        ShaderLoader::load(device, rhi::ShaderStage::Fragment,
-                           fileSystem->getAssetFullPath("shaders/infinite_grid.frag.spv"));
+        device.createShaderModule(rhi::ShaderStage::Fragment, fragmentShaderCode.data(),
+                                  fragmentShaderCode.size(), "main");
 
     m_material =
         Material::Builder()

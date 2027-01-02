@@ -147,21 +147,23 @@ const unsigned char OCF_ENGINE_RESOURCES_DATA[] = {
 ocf_add_resources(ocfengine
     NAME ocf_engine_resources
     FILES
-        ${CMAKE_SOURCE_DIR}/assets/shaders/drawable2d.vert.spv
-        ${CMAKE_SOURCE_DIR}/assets/shaders/sprite.frag.spv
+        ${SHADER_BINARY_DIR}/drawable2d.vert.spv
+        ${SHADER_BINARY_DIR}/sprite.frag.spv
 )
 ```
+
+- 関数は `cmake/OcfAddResources.cmake` にある。
 
 - 関数の中で `add_custom_command` を使い、ビルド時にrespackを実行する。出力先は `${CMAKE_CURRENT_BINARY_DIR}` の下。
 - `DEPENDS` に入力ファイルと `respack` を入れ、変わったら作り直す。
 - `.S` から取り込む `.bin` の変更は自動では検知されないので、`.S` の `OBJECT_DEPENDS` に `.bin` を指定する。
 - 出力先のフォルダを、対象のターゲットの `PRIVATE` なインクルードパスに加える。
-- CMakeで、`asm` を使う環境では `ASM` 言語を、`c` を使う環境では `C` 言語を有効にする。
+- 呼び出す側のCMakeLists.txtで、`asm` を使う環境では `ASM` 言語を、`c` を使う環境では `C` 言語を有効にする。
 - respackは `ocfengine` にリンクしない。エンジンのビルドに使うので、循環依存になるため。
 
 ## エンジンへの組み込み
 
-最初に、次のシェーダーの `.spv` を埋め込む。
+`engine/ocf/renderer/shaders` にあるシェーダーを、ビルド時に `glslc` でコンパイルし、すべて埋め込む。
 
 | シェーダー | 使う場所 |
 | --- | --- |
@@ -169,8 +171,10 @@ ocf_add_resources(ocfengine
 | `sprite.frag` | `Sprite`、`TileMapRenderer` |
 | `text.frag` | `Text` |
 | `infinite_grid.vert` / `infinite_grid.frag` | `InfiniteGrid` |
+| `basic_pbr.vert` / `basic_pbr.frag` | `MeshInstance`（`Shader::BasicPbr`） |
+| `unlit_color.vert` / `unlit_color.frag` | `MeshInstance`（`Shader::UnlitColor`） |
 
-ポインタとサイズの取り違えを防ぐため、エンジン内部のヘッダーに、組にして取り出すマクロを置く。リソースの名前を1回しか書かないので、別のリソースのサイズと組み合わさることがない。
+ポインタとサイズの取り違えを防ぐため、エンジン内部のヘッダー（`ocf/resource/EngineResources.h`）に、組にして取り出すマクロを置く。リソースの名前を1回しか書かないので、別のリソースのサイズと組み合わさることがない。
 
 ```cpp
 #define OCF_ENGINE_RESOURCE(name)                               \
@@ -184,8 +188,8 @@ Drawable2D(engine, OCF_ENGINE_RESOURCE(SPRITE_FRAG_SPV));
 - エンジンでは `_DATA` と `_SIZE` を直接使わず、必ずこのマクロを通す。
 - `Device::createShaderModule()` はメモリ上のコードを受け取れるので、そのまま使う。
 - `Drawable2D` のコンストラクタは、シェーダーのパスの代わりに `std::span<const std::byte>` を受け取る。
-- `ShaderLoader` と `assets/shaders` は残す。ゲームやサンドボックスが使うシェーダーは、これまでどおりファイルから読む。
-- エンジンのシェーダーを変えたときは、`.spv` を作り直した後にビルドが必要になる。
+- `ShaderLoader` は残す。ゲームが自作するシェーダーは、これまでどおりファイルから読む。
+- エンジンのシェーダーを変えたときは、ビルドすれば `.spv` の作成から埋め込みまで行われる。
 
 フォントは後の段階で、使う側が選んで埋め込めるようにする。`IFontEngine::loadFont()` は `std::vector` を受け取るので、そのままではコピーが発生する。
 

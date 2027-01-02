@@ -16,6 +16,15 @@ class Engine;
 
 class MeshInstance : public Component {
 public:
+    /** @brief The shaders built into the engine. */
+    enum class Shader {
+        BasicPbr,   // Lit, with the metallic-roughness material of the mesh
+        UnlitColor, // Vertex colors without lighting, for lines such as PrimitiveMesh::createGrid()
+    };
+
+    explicit MeshInstance(Engine& engine, Shader shader = Shader::BasicPbr);
+
+    /** @brief Use custom shaders, given by the full paths of the compiled files. */
     MeshInstance(Engine& engine, std::string_view vertexShaderPath,
                  std::string_view fragmentShaderPath);
     ~MeshInstance() override;
@@ -32,6 +41,8 @@ public:
     }
 
 private:
+    void createMaterial();
+
     Engine& m_engine;
     Ref<Mesh> m_mesh;
     rhi::ShaderModuleHandle m_vertexShader;

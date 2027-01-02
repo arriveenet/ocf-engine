@@ -5,9 +5,9 @@
 
 #include <ocf/core/Reference.h>
 #include <ocf/resource/Mesh.h>
+#include <ocf/scene/3d/MeshInstance.h>
 #include <ocf/scene/Node.h>
 
-#include <string_view>
 #include <vector>
 
 namespace ocf {
@@ -25,7 +25,8 @@ public:
 
 private:
     ocf::Node* addPrimitive(const ocf::Ref<ocf::Mesh>& mesh, const ocf::math::vec3& position,
-                            std::string_view shaderName = "basic_pbr");
+                            ocf::MeshInstance::Shader shader =
+                                ocf::MeshInstance::Shader::BasicPbr);
 
     std::vector<ocf::Ref<ocf::Mesh>> m_meshes;
     ocf::Node* m_groundNode = nullptr;

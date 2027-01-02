@@ -4,6 +4,7 @@
 #include "ocf/core/Logger.h"
 #include "ocf/core/TextUtility.h"
 #include "ocf/renderer/Texture.h"
+#include "ocf/resource/EngineResources.h"
 #include "ocf/resource/Font.h"
 #include "ocf/resource/FontAtlas.h"
 
@@ -12,7 +13,7 @@
 namespace ocf {
 
 Text::Text(Engine& engine, const Ref<Font>& font)
-    : Drawable2D(engine, "shaders/text.frag.spv")
+    : Drawable2D(engine, OCF_ENGINE_RESOURCE(TEXT_FRAG_SPV))
     , m_font(font)
 {
 }

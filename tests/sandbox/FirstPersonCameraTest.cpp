@@ -4,7 +4,6 @@
 #include <ocf/core/Engine.h>
 #include <ocf/input/InputSystem.h>
 #include <ocf/math/geometric.h>
-#include <ocf/platform/FileSystem.h>
 #include <ocf/resource/ModelImporter.h>
 #include <ocf/scene/3d/FirstPersonCamera.h>
 #include <ocf/scene/3d/FirstPersonController.h>
@@ -51,11 +50,7 @@ void FirstPersonCameraTest::onEnter()
     if (m_mesh.ptr() != nullptr) {
         m_mesh->createSubMeshBuffers(engine);
 
-        FileSystem* fileSystem = FileSystem::getInstance();
-        const auto vsPath = fileSystem->getAssetFullPath("shaders/basic_pbr.vert.spv");
-        const auto fsPath = fileSystem->getAssetFullPath("shaders/basic_pbr.frag.spv");
-
-        m_modelNode->addComponent<MeshInstance>(engine, vsPath, fsPath)->setMesh(m_mesh);
+        m_modelNode->addComponent<MeshInstance>(engine)->setMesh(m_mesh);
     }
 }
 

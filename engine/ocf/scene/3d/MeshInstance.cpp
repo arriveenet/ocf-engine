@@ -8,11 +8,38 @@
 #include "ocf/renderer/ShaderLoader.h"
 #include "ocf/renderer/VertexBuffer.h"
 #include "ocf/renderer/IndexBuffer.h"
+#include "ocf/resource/EngineResources.h"
 #include "ocf/resource/Mesh.h"
 #include "ocf/rhi/Device.h"
 #include "ocf/rhi/RHIEnums.h"
 
 namespace ocf {
+
+MeshInstance::MeshInstance(Engine& engine, Shader shader)
+    : m_engine(engine)
+{
+    std::span<const std::byte> vertexShaderCode;
+    std::span<const std::byte> fragmentShaderCode;
+    switch (shader) {
+    case Shader::BasicPbr:
+        vertexShaderCode = OCF_ENGINE_RESOURCE(BASIC_PBR_VERT_SPV);
+        fragmentShaderCode = OCF_ENGINE_RESOURCE(BASIC_PBR_FRAG_SPV);
+        break;
+    case Shader::UnlitColor:
+        vertexShaderCode = OCF_ENGINE_RESOURCE(UNLIT_COLOR_VERT_SPV);
+        fragmentShaderCode = OCF_ENGINE_RESOURCE(UNLIT_COLOR_FRAG_SPV);
+        break;
+    }
+
+    auto& device = m_engine.getDevice();
+    m_vertexShader = device.createShaderModule(rhi::ShaderStage::Vertex, vertexShaderCode.data(),
+                                               vertexShaderCode.size(), "main");
+    m_fragmentShader =
+        device.createShaderModule(rhi::ShaderStage::Fragment, fragmentShaderCode.data(),
+                                  fragmentShaderCode.size(), "main");
+
+    createMaterial();
+}
 
 MeshInstance::MeshInstance(Engine& engine, std::string_view vertexShaderPath,
                            std::string_view fragmentShaderPath)
@@ -22,6 +49,11 @@ MeshInstance::MeshInstance(Engine& engine, std::string_view vertexShaderPath,
     m_vertexShader = ShaderLoader::load(device, rhi::ShaderStage::Vertex, vertexShaderPath);
     m_fragmentShader = ShaderLoader::load(device, rhi::ShaderStage::Fragment, fragmentShaderPath);
 
+    createMaterial();
+}
+
+void MeshInstance::createMaterial()
+{
     m_material = Material::Builder()
             .uniformBlock(0, "MaterialParameters", 80)
             .uniformMember("MaterialParameters", "baseColorFactor", rhi::UniformType::Float4, 0, 16)
@@ -36,7 +68,7 @@ MeshInstance::MeshInstance(Engine& engine, std::string_view vertexShaderPath,
             .texture(1, "baseColorTexture")
             .texture(2, "metallicRoughnessTexture")
             .texture(3, "normalMapTexture")
-            .build(engine);
+            .build(m_engine);
 
     m_materialInstance = m_material->createInstance();
 }
@@ -55,9 +87,18 @@ void MeshInstance::clear()
     }
     m_renderables.clear();
 
-    m_material->terminate(m_engine);
-    delete m_material;
-    m_material = nullptr;
+    // Kept until here, as every setMesh() builds pipelines from them
+    device.destroyShaderModule(m_vertexShader);
+    device.destroyShaderModule(m_fragmentShader);
+    m_vertexShader.clear();
+    m_fragmentShader.clear();
+
+    // Null if clear() was called before the destructor
+    if (m_material != nullptr) {
+        m_material->terminate(m_engine);
+        delete m_material;
+        m_material = nullptr;
+    }
     m_materialInstance = nullptr;
     m_mesh = nullptr;
 }
@@ -113,9 +154,6 @@ void MeshInstance::setMesh(const Ref<Mesh>& mesh)
                                                 subMesh.materialParams.alphaMode, subMesh.center);
         m_renderables.push_back(renderable);
     }
-
-    device.destroyShaderModule(m_vertexShader);
-    device.destroyShaderModule(m_fragmentShader);
 }
 
 Ref<Mesh> MeshInstance::getMesh() const noexcept

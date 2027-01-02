@@ -26,7 +26,7 @@ packages=(
     vulkan-headers
     vulkan-loader-devel
     vulkan-validation-layers    # Debug builds do not start without it
-    glslang                     # Only for recompiling assets/shaders
+    glslc                       # Compiles engine/ocf/renderer/shaders during the build
 
     # GLFW (X11 and Wayland)
     mesa-libGL-devel

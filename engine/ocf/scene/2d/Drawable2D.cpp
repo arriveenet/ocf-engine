@@ -2,13 +2,12 @@
 #include "ocf/scene/2d/Drawable2D.h"
 
 #include "ocf/core/Engine.h"
-#include "ocf/platform/FileSystem.h"
 #include "ocf/renderer/IndexBuffer.h"
 #include "ocf/renderer/Material.h"
 #include "ocf/renderer/MaterialInstance.h"
 #include "ocf/renderer/Renderer.h"
-#include "ocf/renderer/ShaderLoader.h"
 #include "ocf/renderer/VertexBuffer.h"
+#include "ocf/resource/EngineResources.h"
 #include "ocf/rhi/Device.h"
 #include "ocf/rhi/PipelineState.h"
 
@@ -22,15 +21,16 @@ constexpr uint8_t VERTEX_STRIDE = sizeof(VertexPositionTexCoord);
 
 } // namespace
 
-Drawable2D::Drawable2D(Engine& engine, std::string_view fragmentShaderPath)
+Drawable2D::Drawable2D(Engine& engine, std::span<const std::byte> fragmentShaderCode)
     : m_engine(engine)
 {
     auto& device = m_engine.getDevice();
-    FileSystem* fileSystem = FileSystem::getInstance();
-    m_vertexShader = ShaderLoader::load(device, rhi::ShaderStage::Vertex,
-                                        fileSystem->getAssetFullPath("shaders/drawable2d.vert.spv"));
-    m_fragmentShader = ShaderLoader::load(device, rhi::ShaderStage::Fragment,
-                                          fileSystem->getAssetFullPath(fragmentShaderPath));
+    const auto vertexShaderCode = OCF_ENGINE_RESOURCE(DRAWABLE2D_VERT_SPV);
+    m_vertexShader = device.createShaderModule(rhi::ShaderStage::Vertex, vertexShaderCode.data(),
+                                               vertexShaderCode.size(), "main");
+    m_fragmentShader =
+        device.createShaderModule(rhi::ShaderStage::Fragment, fragmentShaderCode.data(),
+                                  fragmentShaderCode.size(), "main");
 
     m_material = Material::Builder()
                      .uniformBlock(0, "Drawable2DParameters", 16)
